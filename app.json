@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "PAXI Movie Player",
+    "slug": "paxi-movie-player",
+    "version": "2.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#0b0b0f"
+    },
+    "android": {
+      "package": "com.paxi.movieplayer",
+      "permissions": [
+        "READ_MEDIA_VIDEO",
+        "READ_MEDIA_AUDIO",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "ACCESS_WIFI_STATE",
+        "MODIFY_AUDIO_SETTINGS",
+        "FOREGROUND_SERVICE"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0b0b0f"
+      }
+    },
+    "plugins": [
+      "expo-dev-client",
+      [
+        "react-native-video",
+        {
+          "enableNotificationControls": true,
+          "enableBackgroundAudio": true,
+          "enableCacheOnAndroid": true,
+          "enableAndroidPictureInPicture": true
+        }
+      ],
+      "expo-media-library",
+      "expo-brightness",
+      "expo-screen-orientation",
+      [
+        "expo-local-authentication",
+        { "faceIDPermission": "Use Face ID to unlock your Private Vault." }
+      ],
+      "react-native-google-cast",
+      [
+        "react-native-tcp-socket",
+        { "iosPermissions": false }
+      ]
+    ]
+  }
+}
