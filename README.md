@@ -1,46 +1,47 @@
 # PAXI Movie
 
-PAXI Movie is a media player project being migrated from Expo / React Native to Flutter. The existing application source in this repository branch is still the Expo / React Native app; the Flutter workspace has not yet replaced this app in the repository. The original `main` branch is kept separate.
+PAXI Movie is being migrated from Expo / React Native to Flutter in parallel. The existing Expo application remains available as a rollback baseline; the Flutter workspace is delivered separately and must be added as `paxi_flutter/` before it is part of this repository's source tree.
 
 ## Current branch work
 
-This development branch adds Trakt-powered discovery to the existing app:
+- Trakt read-only discovery integration in the existing Expo app (Home / Explore).
+- The Flutter Phase 5 handoff archive includes the full Flutter workspace, Trakt client, media-aware movie/TV search, locally cached posters, Home / Explore catalogue UI, the Free to Watch open-film shelf, tests and documentation.
 
-- Home shelves for Trending Movies and Trending TV Shows.
-- Explore tab with movie / TV filters and search.
-- Trakt metadata including years, ratings, synopsis, genres and runtimes.
-- Local poster caching for Trakt artwork.
-- Live API smoke-test script and GitHub Actions workflow.
+## Add the Flutter workspace
 
-## Run the current Expo app
+Download `PAXI_FLUTTER_PHASE5_INTEGRATED.zip` from the ChatGPT project handoff, extract it at the repository root, and commit the resulting `paxi_flutter/` folder and `.github/workflows/paxi-flutter-integration.yml` to this branch. The archive keeps the Flutter app under its own `paxi_flutter/` folder and does not overwrite the existing Expo app.
+
+Once that folder is committed, the Flutter GitHub Actions workflow will run package resolution, formatting, analysis, Flutter tests and live Trakt endpoint smoke tests.
+
+## Run the existing Expo app
 
 1. Install Node.js 22 or newer.
 2. Run `npm install`.
 3. Run `npx expo start --dev-client`.
-4. For Android, start an installed development build and open the project.
 
-## Verify Trakt connectivity
+The Expo Trakt smoke test remains available with `npm run test:trakt`.
 
-Run:
+## Run the Flutter app
+
+From `paxi_flutter/`:
 
 ```bash
-npm run test:trakt
+flutter pub get
+dart format --set-exit-if-changed lib test tool
+flutter analyze
+flutter test
+dart run tool/trakt_smoke_test.dart
+flutter run --dart-define-from-file=env/development.json
 ```
 
-The script checks trending movies, trending TV shows, movie search and TV-show search through the public Trakt API. It uses the public Client ID in `src/config/trakt.ts` unless overridden by `EXPO_PUBLIC_TRAKT_CLIENT_ID`.
+Copy `env/development.example.json` to ignored `env/development.json` and fill in the existing Supabase project URL and publishable client key. The Trakt Development Client ID is already present. Do not place any Supabase service-role, Trakt Client Secret, SMTP, Flutterwave or R2 secret in Flutter or Git.
 
 ## APIs and content rights
 
-Trakt provides discovery metadata only. It does not provide movie files or grant streaming rights. PAXI must only offer playback for content it is authorized to distribute and its backend allows.
+Trakt provides discovery metadata and artwork only. It does not provide movie files or grant streaming rights. PAXI must only offer playback and downloads for media published by PAXI and authorized by the backend.
 
-Open-licensed films must be kept in a separate Free to Watch collection with attribution and licence information. Open-licensed titles are not sponsored titles. Sponsored Picks require a genuine sponsor agreement.
+The separate Free to Watch shelf links to official open-film sources and displays the relevant license and attribution. These films are not PAXI-sponsored titles. Sponsored Picks require a genuine sponsor agreement and verified content rights.
 
-## Privacy
+See `paxi_flutter/docs/phase5-integration-acceptance.md` for the Flutter acceptance gates and `PRIVACY_POLICY.md` for the current privacy-policy draft. Complete all owner details before public release.
 
-See [PAXI Privacy Policy](PRIVACY_POLICY.md). This is a publication draft; the operator must fill in its legal name, monitored privacy email and service website before public release.
-
-## Trakt app registration
-
-PAXI uses a read-only Trakt application for public discovery. See https://developer.trakt.tv/docs/create-an-app.
-
-PAXI Movie is not endorsed or certified by Trakt.
+PAXI Movie uses Trakt but is not endorsed or certified by Trakt.
