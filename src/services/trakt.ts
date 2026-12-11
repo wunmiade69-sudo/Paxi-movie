@@ -13,16 +13,24 @@ export interface TraktIds {
   tmdb?: number | null;
 }
 
+export interface TraktImages {
+  poster?: string[];
+  fanart?: string[];
+  logo?: string[];
+}
+
 export interface TraktMovie {
   title: string;
   year?: number | null;
   ids: TraktIds;
+  images?: TraktImages;
 }
 
 export interface TraktShow {
   title: string;
   year?: number | null;
   ids: TraktIds;
+  images?: TraktImages;
 }
 
 export interface TraktTrendingItem<T> {
@@ -121,25 +129,28 @@ export const traktApi = {
     traktGet<TraktTrendingItem<TraktMovie>[]>('/movies/trending', {
       page,
       limit,
+      extended: 'full',
     }),
 
   trendingShows: (page = 1, limit = 20) =>
     traktGet<TraktTrendingItem<TraktShow>[]>('/shows/trending', {
       page,
       limit,
+      extended: 'full',
     }),
 
   popularMovies: (page = 1, limit = 20) =>
-    traktGet<TraktMovie[]>('/movies/popular', { page, limit }),
+    traktGet<TraktMovie[]>('/movies/popular', { page, limit, extended: 'full' }),
 
   popularShows: (page = 1, limit = 20) =>
-    traktGet<TraktShow[]>('/shows/popular', { page, limit }),
+    traktGet<TraktShow[]>('/shows/popular', { page, limit, extended: 'full' }),
 
   searchMovies: (query: string, page = 1, limit = 20) =>
     traktGet<TraktSearchResult<TraktMovie>[]>('/search/movie', {
       query: query.trim(),
       page,
       limit,
+      extended: 'full',
     }),
 
   searchShows: (query: string, page = 1, limit = 20) =>
@@ -147,5 +158,6 @@ export const traktApi = {
       query: query.trim(),
       page,
       limit,
+      extended: 'full',
     }),
 };
