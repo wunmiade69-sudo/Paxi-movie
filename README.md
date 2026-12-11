@@ -1,34 +1,46 @@
-# PAXI Movie — Flutter migration
+# PAXI Movie
 
-PAXI Movie is being migrated from Expo/React Native to Flutter. This branch keeps the existing app on `main` untouched while the Flutter implementation is reviewed.
+PAXI Movie is a media player project being migrated from Expo / React Native to Flutter. The existing application source in this repository branch is still the Expo / React Native app; the Flutter workspace has not yet replaced this app in the repository. The original `main` branch is kept separate.
 
-## Current Flutter work
+## Current branch work
 
-The current development snapshot is shared with the maintainer as a downloadable workspace archive. It includes Supabase email-code authentication, the PAXI dark/gold design system, Home / Explore / Downloads / My Account navigation, Trakt read-only metadata discovery, and a Free to Watch shelf linking to open films with attribution and licence links.
+This development branch adds Trakt-powered discovery to the existing app:
 
-## Local setup
+- Home shelves for Trending Movies and Trending TV Shows.
+- Explore tab with movie / TV filters and search.
+- Trakt metadata including years, ratings, synopsis, genres and runtimes.
+- Local poster caching for Trakt artwork.
+- Live API smoke-test script and GitHub Actions workflow.
 
-1. Install Flutter 3.50.x or newer.
-2. Copy `env/development.example.json` to `env/development.json`.
-3. Add the Supabase project URL, Supabase publishable key and Trakt Client ID.
-4. Run `flutter pub get`, `flutter analyze`, and `flutter test`.
-5. Run with `flutter run --dart-define-from-file=env/development.json`.
+## Run the current Expo app
 
-Never commit `env/development.json`, Supabase service-role keys, SMTP credentials, Flutterwave secrets or R2 credentials.
+1. Install Node.js 22 or newer.
+2. Run `npm install`.
+3. Run `npx expo start --dev-client`.
+4. For Android, start an installed development build and open the project.
+
+## Verify Trakt connectivity
+
+Run:
+
+```bash
+npm run test:trakt
+```
+
+The script checks trending movies, trending TV shows, movie search and TV-show search through the public Trakt API. It uses the public Client ID in `src/config/trakt.ts` unless overridden by `EXPO_PUBLIC_TRAKT_CLIENT_ID`.
 
 ## APIs and content rights
 
-Trakt is for movie and TV metadata only. It does not provide movie files or grant playback rights. PAXI playback is available only for content PAXI is authorized to distribute and the backend permits.
+Trakt provides discovery metadata only. It does not provide movie files or grant streaming rights. PAXI must only offer playback for content it is authorized to distribute and its backend allows.
 
-The open-film shelf links to official Blender Foundation pages and displays attribution/licence information. Open-licensed films are not PAXI-sponsored titles. Sponsored Picks require a genuine sponsor agreement.
+Open-licensed films must be kept in a separate Free to Watch collection with attribution and licence information. Open-licensed titles are not sponsored titles. Sponsored Picks require a genuine sponsor agreement.
 
 ## Privacy
 
 See [PAXI Privacy Policy](PRIVACY_POLICY.md). This is a publication draft; the operator must fill in its legal name, monitored privacy email and service website before public release.
 
-## Trakt registration
+## Trakt app registration
 
-Use this public repository as the app/project URL when registering a read-only Trakt application:
-https://developer.trakt.tv/docs/create-an-app
+PAXI uses a read-only Trakt application for public discovery. See https://developer.trakt.tv/docs/create-an-app.
 
 PAXI Movie is not endorsed or certified by Trakt.
