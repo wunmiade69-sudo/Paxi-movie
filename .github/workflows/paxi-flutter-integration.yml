@@ -13,8 +13,28 @@ permissions:
   contents: read
 
 jobs:
+  detect-flutter-source:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.source.outputs.ready }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Check whether Flutter source is committed
+        id: source
+        shell: bash
+        run: |
+          if [ -f paxi_flutter/pubspec.yaml ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "Flutter source found; full integration checks will run."
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Flutter source is not in this branch yet. Extract the PAXI Flutter handoff into paxi_flutter/ and commit that folder to enable the full checks."
+          fi
+
   verify-flutter-and-trakt:
-    if: ${{ hashFiles('paxi_flutter/pubspec.yaml') != '' }}
+    needs: detect-flutter-source
+    if: ${{ needs.detect-flutter-source.outputs.ready == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
