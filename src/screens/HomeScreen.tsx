@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { View, Text, ScrollView, FlatList, StyleSheet, Pressable, RefreshControl } from "react-native";
+import { View, Text, ScrollView, FlatList, StyleSheet, Pressable, RefreshControl, Alert } from "react-native";
 import { useNavigation, DrawerActions } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { scanLibrary } from "@/services/library";
