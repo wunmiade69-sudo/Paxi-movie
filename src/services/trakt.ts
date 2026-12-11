@@ -24,6 +24,13 @@ export interface TraktMovie {
   year?: number | null;
   ids: TraktIds;
   images?: TraktImages;
+  overview?: string | null;
+  released?: string | null;
+  runtime?: number | null;
+  rating?: number | null;
+  votes?: number | null;
+  genres?: string[];
+  certification?: string | null;
 }
 
 export interface TraktShow {
@@ -31,6 +38,13 @@ export interface TraktShow {
   year?: number | null;
   ids: TraktIds;
   images?: TraktImages;
+  overview?: string | null;
+  first_aired?: string | null;
+  runtime?: number | null;
+  rating?: number | null;
+  votes?: number | null;
+  genres?: string[];
+  certification?: string | null;
 }
 
 export interface TraktTrendingItem<T> {
