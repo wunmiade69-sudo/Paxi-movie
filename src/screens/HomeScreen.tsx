@@ -52,6 +52,10 @@ export default function HomeScreen() {
     try {
       const items = await scanLibrary();
       setVideos(items);
+    } catch (error) {
+      console.warn("PAXI library refresh failed:", error);
+    }
+    try {
       await loadTrending();
     } finally {
       setLoading(false);
