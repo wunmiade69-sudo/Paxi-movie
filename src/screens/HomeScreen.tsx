@@ -9,6 +9,7 @@ import { useProgressStore } from "@/store/progressStore";
 import { useThumbnails } from "@/hooks/useThumbnails";
 import { VideoItem } from "@/types";
 import { traktApi, TraktMovie, TraktShow, TraktTrendingItem } from "@/services/trakt";
+import { cacheTraktImage } from "@/services/traktImages";
 import { colors, typography, spacing } from "@/theme";
 import SectionHeader from "@/components/ui/SectionHeader";
 import PosterTile from "@/components/ui/PosterTile";
@@ -37,6 +38,7 @@ export default function HomeScreen() {
   const { thumbs, load } = useThumbnails();
   const [trendingMovies, setTrendingMovies] = useState<TraktTrendingItem<TraktMovie>[]>([]);
   const [trendingShows, setTrendingShows] = useState<TraktTrendingItem<TraktShow>[]>([]);
+  const [posterUris, setPosterUris] = useState<Record<string, string>>({});
 
   const loadTrending = useCallback(async () => {
     const [movies, shows] = await Promise.allSettled([
@@ -46,6 +48,29 @@ export default function HomeScreen() {
     setTrendingMovies(movies.status === "fulfilled" ? movies.value : []);
     setTrendingShows(shows.status === "fulfilled" ? shows.value : []);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const cachePosters = async () => {
+      const rows = [
+        ...trendingMovies.flatMap((entry) => entry.movie ? [entry.movie] : []),
+        ...trendingShows.flatMap((entry) => entry.show ? [entry.show] : []),
+      ];
+      const entries = await Promise.all(rows.map(async (item) => {
+        const key = String(item.ids.trakt ?? item.ids.slug ?? item.title);
+        const uri = await cacheTraktImage(item.images?.poster);
+        return uri ? [key, uri] as const : null;
+      }));
+      if (!cancelled) {
+        setPosterUris((current) => ({
+          ...current,
+          ...Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry !== null)),
+        }));
+      }
+    };
+    void cachePosters();
+    return () => { cancelled = true; };
+  }, [trendingMovies, trendingShows]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -121,6 +146,7 @@ export default function HomeScreen() {
                 return (
                   <PosterTile
                     title={movie.title}
+                    imageUri={posterUris[String(movie.ids.trakt ?? movie.ids.slug ?? movie.title)]}
                     subtitle={movie.year ? String(movie.year) : "Movie"}
                     badge="TRENDING"
                     onPress={() => Alert.alert(
@@ -148,6 +174,7 @@ export default function HomeScreen() {
                 return (
                   <PosterTile
                     title={show.title}
+                    imageUri={posterUris[String(show.ids.trakt ?? show.ids.slug ?? show.title)]}
                     subtitle={show.year ? String(show.year) : "TV Show"}
                     badge="TRENDING"
                     onPress={() => Alert.alert(
