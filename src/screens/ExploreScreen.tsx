@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, typography, spacing, radius } from "@/theme";
 import PosterTile from "@/components/ui/PosterTile";
 import SectionHeader from "@/components/ui/SectionHeader";
+import { cacheTraktImage } from "@/services/traktImages";
 import {
   traktApi,
   TraktIds,
@@ -21,6 +22,7 @@ import {
   TraktMovie,
   TraktShow,
   TraktTrendingItem,
+  TraktImages,
 } from "@/services/trakt";
 
 type DiscoverItem = {
@@ -28,6 +30,7 @@ type DiscoverItem = {
   title: string;
   year?: number | null;
   ids: TraktIds;
+  images?: TraktImages;
   watchers?: number;
 };
 
@@ -49,6 +52,7 @@ export default function ExploreScreen() {
   const [mediaType, setMediaType] = useState<TraktMediaType>("movie");
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<DiscoverItem[]>([]);
+  const [posterUris, setPosterUris] = useState<Record<string, string>>({});
   const [mode, setMode] = useState<Mode>("trending");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -114,6 +118,25 @@ export default function ExploreScreen() {
   useEffect(() => {
     void loadTrending(mediaType);
   }, [mediaType, loadTrending]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const cachePosters = async () => {
+      const entries = await Promise.all(items.slice(0, 24).map(async (item) => {
+        const key = String(item.ids.trakt ?? item.ids.slug ?? item.title);
+        const uri = await cacheTraktImage(item.images?.poster);
+        return uri ? [key, uri] as const : null;
+      }));
+      if (!cancelled) {
+        setPosterUris((current) => ({
+          ...current,
+          ...Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry !== null)),
+        }));
+      }
+    };
+    void cachePosters();
+    return () => { cancelled = true; };
+  }, [items]);
 
   const pageTitle = useMemo(
     () => mode === "search" ? `Search results for “${query.trim()}”` : mediaType === "movie" ? "Trending Movies" : "Trending TV Shows",
@@ -228,6 +251,7 @@ export default function ExploreScreen() {
               renderItem={({ item }) => (
                 <PosterTile
                   title={item.title}
+                  imageUri={posterUris[String(item.ids.trakt ?? item.ids.slug ?? item.title)]}
                   subtitle={item.year ? String(item.year) : item.mediaType === "movie" ? "Movie" : "TV Show"}
                   badge={mode === "trending" ? "TRENDING" : undefined}
                   onPress={() => openMetadata(item)}
