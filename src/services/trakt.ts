@@ -37,8 +37,8 @@ export interface TraktTrendingItem<T> {
 export interface TraktSearchResult<T> {
   type: TraktMediaType;
   score: number;
-  movie?: TraktMovie;
-  show?: TraktShow;
+  movie?: T;
+  show?: T;
   [key: string]: unknown;
 }
 
@@ -52,6 +52,10 @@ export class TraktApiError extends Error {
     this.name = 'TraktApiError';
   }
 }
+
+const RESPONSE_CACHE_MS = 60_000;
+const responseCache = new Map<string, { expiresAt: number; value: unknown }>();
+const inFlightRequests = new Map<string, Promise<unknown>>();
 
 async function traktGet<T>(
   path: string,
@@ -67,27 +71,49 @@ async function traktGet<T>(
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined) url.searchParams.set(key, String(value));
   });
+  const requestKey = url.toString();
 
-  const response = await fetch(url.toString(), {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      'trakt-api-version': TRAKT_API_VERSION,
-      'trakt-api-key': TRAKT_CLIENT_ID,
-    },
-  });
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new TraktApiError(
-      detail || `Trakt request failed (${response.status}).`,
-      response.status,
-      response.headers.get('Retry-After'),
-    );
+  const cached = responseCache.get(requestKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value as T;
   }
 
-  return (await response.json()) as T;
+  const pending = inFlightRequests.get(requestKey);
+  if (pending) return (await pending) as T;
+
+  const request = (async () => {
+    const response = await fetch(requestKey, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'trakt-api-version': TRAKT_API_VERSION,
+        'trakt-api-key': TRAKT_CLIENT_ID,
+      },
+    });
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      throw new TraktApiError(
+        detail || `Trakt request failed (${response.status}).`,
+        response.status,
+        response.headers.get('Retry-After'),
+      );
+    }
+
+    const value = (await response.json()) as T;
+    responseCache.set(requestKey, {
+      value,
+      expiresAt: Date.now() + RESPONSE_CACHE_MS,
+    });
+    return value;
+  })();
+
+  inFlightRequests.set(requestKey, request);
+  try {
+    return await request;
+  } finally {
+    inFlightRequests.delete(requestKey);
+  }
 }
 
 export const traktApi = {
