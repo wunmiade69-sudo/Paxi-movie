@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, ScrollView, FlatList, StyleSheet, Pressable, RefreshControl } from "react-native";
 import { useNavigation, DrawerActions } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,6 +8,7 @@ import { usePlayerStore } from "@/store/playerStore";
 import { useProgressStore } from "@/store/progressStore";
 import { useThumbnails } from "@/hooks/useThumbnails";
 import { VideoItem } from "@/types";
+import { traktApi, TraktMovie, TraktShow, TraktTrendingItem } from "@/services/trakt";
 import { colors, typography, spacing } from "@/theme";
 import SectionHeader from "@/components/ui/SectionHeader";
 import PosterTile from "@/components/ui/PosterTile";
@@ -34,19 +35,34 @@ export default function HomeScreen() {
   const setQueue = usePlayerStore((s) => s.setQueue);
   const { hydrate: hydrateProgress, continueWatching } = useProgressStore();
   const { thumbs, load } = useThumbnails();
+  const [trendingMovies, setTrendingMovies] = useState<TraktTrendingItem<TraktMovie>[]>([]);
+  const [trendingShows, setTrendingShows] = useState<TraktTrendingItem<TraktShow>[]>([]);
+
+  const loadTrending = useCallback(async () => {
+    const [movies, shows] = await Promise.allSettled([
+      traktApi.trendingMovies(1, 10),
+      traktApi.trendingShows(1, 10),
+    ]);
+    setTrendingMovies(movies.status === "fulfilled" ? movies.value : []);
+    setTrendingShows(shows.status === "fulfilled" ? shows.value : []);
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    const items = await scanLibrary();
-    setVideos(items);
-    setLoading(false);
-  }, []);
+    try {
+      const items = await scanLibrary();
+      setVideos(items);
+      await loadTrending();
+    } finally {
+      setLoading(false);
+    }
+  }, [loadTrending, setLoading, setVideos]);
 
   useEffect(() => {
     hydrateLibrary();
     hydrateProgress();
-    refresh();
-  }, []);
+    void refresh();
+  }, [hydrateLibrary, hydrateProgress, refresh]);
 
   const byId = useMemo(() => {
     const map: Record<string, VideoItem> = {};
@@ -87,10 +103,64 @@ export default function HomeScreen() {
           <View style={{ width: 26 }} />
         </View>
 
+        {trendingMovies.length > 0 && (
+          <View style={{ marginTop: spacing.xl }}>
+            <SectionHeader title="Trending Movies" onSeeAll={() => navigation.navigate("Explore")} />
+            <FlatList
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              data={trendingMovies.filter((row) => Boolean(row.movie))}
+              keyExtractor={(row) => String(row.movie?.ids.trakt ?? row.movie?.ids.slug ?? row.movie?.title)}
+              contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.md }}
+              renderItem={({ item }) => {
+                const movie = item.movie!;
+                return (
+                  <PosterTile
+                    title={movie.title}
+                    subtitle={movie.year ? String(movie.year) : "Movie"}
+                    badge="TRENDING"
+                    onPress={() => Alert.alert(
+                      movie.title,
+                      `Movie discovery metadata from Trakt${movie.year ? ` · ${movie.year}` : ""}. PAXI will only offer playback when streaming rights are verified.`,
+                    )}
+                  />
+                );
+              }}
+            />
+          </View>
+        )}
+
+        {trendingShows.length > 0 && (
+          <View style={{ marginTop: spacing.xl }}>
+            <SectionHeader title="Trending TV Shows" onSeeAll={() => navigation.navigate("Explore")} />
+            <FlatList
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              data={trendingShows.filter((row) => Boolean(row.show))}
+              keyExtractor={(row) => String(row.show?.ids.trakt ?? row.show?.ids.slug ?? row.show?.title)}
+              contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.md }}
+              renderItem={({ item }) => {
+                const show = item.show!;
+                return (
+                  <PosterTile
+                    title={show.title}
+                    subtitle={show.year ? String(show.year) : "TV Show"}
+                    badge="TRENDING"
+                    onPress={() => Alert.alert(
+                      show.title,
+                      `TV show discovery metadata from Trakt${show.year ? ` · ${show.year}` : ""}. PAXI will only offer playback when streaming rights are verified.`,
+                    )}
+                  />
+                );
+              }}
+            />
+          </View>
+        )}
+
         {showEmpty ? (
           <EmptyState
-            title="No videos found yet"
-            message="Pull down to refresh, or check the app has storage/media permission."
+            title="Your local library is empty"
+            message="Explore trending movies and TV shows, or add videos from your device to your library."
           />
         ) : (
           <>
