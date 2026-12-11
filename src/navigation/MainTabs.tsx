@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { createBottomTabNavigator, BottomTabBar } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 import HomeScreen from "@/screens/HomeScreen";
+import ExploreScreen from "@/screens/ExploreScreen";
 import LibraryScreen from "@/screens/LibraryScreen";
 import PlaylistScreen from "@/screens/PlaylistScreen";
 import DownloadsScreen from "@/screens/DownloadsScreen";
@@ -12,6 +13,7 @@ import { colors } from "@/theme";
 
 export type MainTabParamList = {
   Home: undefined;
+  Explore: undefined;
   Library: undefined;
   Playlist: undefined;
   Downloads: undefined;
@@ -22,6 +24,7 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 
 const ICONS: Record<keyof MainTabParamList, keyof typeof Ionicons.glyphMap> = {
   Home: "home",
+  Explore: "search",
   Library: "albums",
   Playlist: "list",
   Downloads: "download",
@@ -51,6 +54,7 @@ export default function MainTabs() {
       )}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
+      <Tab.Screen name="Explore" component={ExploreScreen} />
       <Tab.Screen name="Library" component={LibraryScreen} />
       <Tab.Screen name="Playlist" component={PlaylistScreen} />
       <Tab.Screen name="Downloads" component={DownloadsScreen} />
