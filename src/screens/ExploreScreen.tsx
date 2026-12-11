@@ -31,6 +31,11 @@ type DiscoverItem = {
   year?: number | null;
   ids: TraktIds;
   images?: TraktImages;
+  overview?: string | null;
+  runtime?: number | null;
+  rating?: number | null;
+  genres?: string[];
+  certification?: string | null;
   watchers?: number;
 };
 
@@ -146,7 +151,16 @@ export default function ExploreScreen() {
   const openMetadata = (item: DiscoverItem) => {
     Alert.alert(
       item.title,
-      `${item.mediaType === "movie" ? "Movie" : "TV Show"}${item.year ? ` · ${item.year}` : ""}${typeof item.watchers === "number" ? ` · ${item.watchers.toLocaleString()} watching on Trakt` : ""}`,
+      [
+        item.mediaType === "movie" ? "Movie" : "TV Show",
+        item.year ? String(item.year) : "",
+        typeof item.rating === "number" ? `Trakt rating ${item.rating.toFixed(1)}/10` : "",
+        item.runtime ? `${item.runtime} min` : "",
+        item.certification ?? "",
+        typeof item.watchers === "number" ? `${item.watchers.toLocaleString()} watching on Trakt` : "",
+        item.genres?.length ? item.genres.join(", ") : "",
+        item.overview ?? "",
+      ].filter(Boolean).join(" · "),
       [
         { text: "Close", style: "cancel" },
         {
@@ -252,7 +266,7 @@ export default function ExploreScreen() {
                 <PosterTile
                   title={item.title}
                   imageUri={posterUris[String(item.ids.trakt ?? item.ids.slug ?? item.title)]}
-                  subtitle={item.year ? String(item.year) : item.mediaType === "movie" ? "Movie" : "TV Show"}
+                  subtitle={item.year ? `${item.year}${typeof item.rating === "number" ? ` · Trakt ${item.rating.toFixed(1)}` : ""}` : item.mediaType === "movie" ? "Movie" : "TV Show"}
                   badge={mode === "trending" ? "TRENDING" : undefined}
                   onPress={() => openMetadata(item)}
                 />
