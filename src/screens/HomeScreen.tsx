@@ -147,7 +147,7 @@ export default function HomeScreen() {
                   <PosterTile
                     title={movie.title}
                     imageUri={posterUris[String(movie.ids.trakt ?? movie.ids.slug ?? movie.title)]}
-                    subtitle={movie.year ? String(movie.year) : "Movie"}
+                    subtitle={movie.year ? `${movie.year}${typeof movie.rating === "number" ? ` · Trakt ${movie.rating.toFixed(1)}` : ""}` : "Movie"}
                     badge="TRENDING"
                     onPress={() => Alert.alert(
                       movie.title,
@@ -175,7 +175,7 @@ export default function HomeScreen() {
                   <PosterTile
                     title={show.title}
                     imageUri={posterUris[String(show.ids.trakt ?? show.ids.slug ?? show.title)]}
-                    subtitle={show.year ? String(show.year) : "TV Show"}
+                    subtitle={show.year ? `${show.year}${typeof show.rating === "number" ? ` · Trakt ${show.rating.toFixed(1)}` : ""}` : "TV Show"}
                     badge="TRENDING"
                     onPress={() => Alert.alert(
                       show.title,
