@@ -50,7 +50,6 @@ export interface TraktShow {
 export interface TraktTrendingItem<T> {
   watchers: number;
   [key: string]: unknown;
-  [media: string]: unknown;
   // Trakt wraps the requested media object in a movie or show property.
   movie?: T;
   show?: T;
