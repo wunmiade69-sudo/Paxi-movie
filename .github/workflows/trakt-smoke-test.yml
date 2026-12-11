@@ -1,0 +1,33 @@
+name: Trakt API smoke test
+
+on:
+  push:
+    branches:
+      - flutter-migration/phase5-catalogue
+    paths:
+      - "src/config/trakt.ts"
+      - "src/services/trakt.ts"
+      - "scripts/trakt-smoke-test.mjs"
+      - "package.json"
+      - ".github/workflows/trakt-smoke-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-trakt:
+    name: Verify public movie and TV endpoints
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out PAXI
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check smoke-test script syntax
+        run: node --check scripts/trakt-smoke-test.mjs
+      - name: Call Trakt public endpoints
+        run: npm run test:trakt
