@@ -5,8 +5,9 @@ on:
     branches:
       - flutter-migration/phase5-catalogue
     paths:
-      - 'paxi_flutter/**'
-      - '.github/workflows/paxi-flutter-integration.yml'
+      - "PAXI_FLUTTER_SOURCE_FOR_GITHUB.zip"
+      - "paxi_flutter/**"
+      - ".github/workflows/paxi-flutter-integration.yml"
   workflow_dispatch:
 
 permissions:
@@ -15,26 +16,32 @@ permissions:
 jobs:
   verify-flutter-and-trakt:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: paxi_flutter
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Restore Flutter source archive
+        run: |
+          test -f PAXI_FLUTTER_SOURCE_FOR_GITHUB.zip
+          unzip -o PAXI_FLUTTER_SOURCE_FOR_GITHUB.zip -d .
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.50.0'
+          flutter-version: "3.50.0"
           channel: stable
           cache: true
       - name: Resolve packages
+        working-directory: paxi_flutter
         run: flutter pub get
       - name: Check formatting
+        working-directory: paxi_flutter
         run: dart format --set-exit-if-changed lib test tool
       - name: Analyze Dart and Flutter code
+        working-directory: paxi_flutter
         run: flutter analyze
       - name: Run unit and widget tests
+        working-directory: paxi_flutter
         run: flutter test
       - name: Verify Trakt public endpoints
+        working-directory: paxi_flutter
         run: dart run tool/trakt_smoke_test.dart
