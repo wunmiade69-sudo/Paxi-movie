@@ -28,7 +28,7 @@ class HomePage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('PAXI MOVIE'),
+        title: const PaxiBrandLockup(iconSize: 34),
         actions: [
           IconButton(
             tooltip: 'Search movies and TV shows',

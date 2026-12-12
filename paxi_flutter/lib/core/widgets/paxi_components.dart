@@ -2,6 +2,69 @@ import 'package:flutter/material.dart';
 
 import '../theme/paxi_theme.dart';
 
+class PaxiBrandLockup extends StatelessWidget {
+  const PaxiBrandLockup({this.iconSize = 34, super.key});
+
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'PAXI Movie',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: iconSize,
+            height: iconSize,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: PaxiColors.card,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: PaxiColors.gold.withValues(alpha: 0.22),
+              ),
+            ),
+            child: Image.asset(
+              'assets/brand/paxi_icon.png',
+              fit: BoxFit.contain,
+              gaplessPlayback: true,
+            ),
+          ),
+          const SizedBox(width: 9),
+          const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'PAXI',
+                style: TextStyle(
+                  color: PaxiColors.goldOnDark,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.9,
+                  height: 1.0,
+                ),
+              ),
+              SizedBox(height: 3),
+              Text(
+                'MOVIE',
+                style: TextStyle(
+                  color: PaxiColors.textSecondary,
+                  fontSize: 8,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 2.6,
+                  height: 1.0,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class PaxiSectionHeader extends StatelessWidget {
   const PaxiSectionHeader({
     required this.title,

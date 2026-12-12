@@ -51,6 +51,10 @@ jobs:
           cache: true
       - name: Resolve packages
         run: flutter pub get
+      - name: Generate PAXI launcher icons
+        run: dart run flutter_launcher_icons
+      - name: Generate native splash screens
+        run: dart run flutter_native_splash:create
       - name: Check formatting
         run: dart format --set-exit-if-changed lib test tool
       - name: Analyze Dart and Flutter code
