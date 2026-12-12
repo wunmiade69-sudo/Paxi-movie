@@ -1,0 +1,27 @@
+.dart_tool/
+.packages
+.pub-cache/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+coverage/
+android/.gradle/
+android/local.properties
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties
+*.mobileprovision
+*.p12
+*.cer
+*.crt
+*.pem
+
+# Local PAXI development configuration (contains a public publishable key only).
+env/development.json
+env/production.json

@@ -1,0 +1,6 @@
+{
+  "SUPABASE_URL": "https://YOUR_PROJECT_REF.supabase.co",
+  "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_REPLACE_ME",
+  "APP_ENV": "development",
+  "TRAKT_CLIENT_ID": "oDcMZjLyJy-goy9mOZz33MROlZDpSYDCNayPgKBz5aM"
+}
