@@ -7,6 +7,7 @@ import '../features/auth/domain/paxi_profile.dart';
 import '../features/catalogue/data/catalogue_metadata_provider.dart';
 import '../features/catalogue/data/trakt_api_client.dart';
 import '../features/catalogue/domain/trakt_title.dart';
+import '../features/downloads/data/download_repository.dart';
 
 final appConfigProvider = Provider<AppConfig>(
   (ref) => throw UnimplementedError('AppConfig must be supplied at startup.'),
@@ -38,6 +39,12 @@ final paxiProfileProvider = FutureProvider.autoDispose<PaxiProfile?>((
   final client = ref.watch(supabaseClientProvider);
   if (client == null || client.auth.currentSession == null) return null;
   return PaxiAuthRepository(client).ensureMyProfile();
+});
+
+final downloadRepositoryProvider = Provider<DownloadRepository?>((ref) {
+  final client = ref.watch(supabaseClientProvider);
+  if (client == null) return null;
+  return DownloadRepository(client);
 });
 
 final catalogueMetadataProvider = Provider<CatalogueMetadataProvider?>((ref) {

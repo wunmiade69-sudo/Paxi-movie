@@ -13,7 +13,7 @@ class MovieRepository {
         .from('movies')
         .select(
           'id,title,slug,description,year,duration_seconds,rating,language,country,'
-          'is_premium,is_featured,poster_url,backdrop_url,download_price_kobo,download_currency',
+          'is_premium,is_featured,poster_url,backdrop_url,download_asset_id,download_price_kobo,download_currency',
         )
         .eq('is_published', true)
         .eq('status', 'published')
@@ -37,7 +37,7 @@ class MovieRepository {
         .from('movies')
         .select(
           'id,title,slug,description,year,duration_seconds,rating,language,country,'
-          'is_premium,is_featured,poster_url,backdrop_url,download_price_kobo,download_currency',
+          'is_premium,is_featured,poster_url,backdrop_url,download_asset_id,download_price_kobo,download_currency',
         )
         .eq('is_published', true)
         .eq('status', 'published')

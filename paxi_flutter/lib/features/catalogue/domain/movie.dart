@@ -13,6 +13,7 @@ class Movie {
     this.country,
     this.posterUrl,
     this.backdropUrl,
+    this.downloadAssetId,
     this.downloadPriceKobo = 0,
     this.downloadCurrency = 'NGN',
   });
@@ -30,11 +31,14 @@ class Movie {
   final bool isFeatured;
   final String? posterUrl;
   final String? backdropUrl;
+  final String? downloadAssetId;
   final int downloadPriceKobo;
   final String downloadCurrency;
 
   bool get requiresPremium => isPremium || downloadPriceKobo > 0;
   String get accessLabel => requiresPremium ? 'Premium' : 'Free';
+  bool get hasDownloadAsset =>
+      downloadAssetId != null && downloadAssetId!.isNotEmpty;
 
   factory Movie.fromMap(Map<String, dynamic> map) {
     return Movie(
@@ -51,6 +55,7 @@ class Movie {
       isFeatured: map['is_featured'] == true,
       posterUrl: _safeHttpsUrl(map['poster_url']),
       backdropUrl: _safeHttpsUrl(map['backdrop_url']),
+      downloadAssetId: map['download_asset_id'] as String?,
       downloadPriceKobo: _asInt(map['download_price_kobo']) ?? 0,
       downloadCurrency: map['download_currency'] as String? ?? 'NGN',
     );

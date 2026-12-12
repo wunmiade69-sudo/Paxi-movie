@@ -11,7 +11,6 @@ import '../domain/movie.dart';
 import '../domain/trakt_title.dart';
 import 'trakt_attribution.dart';
 import 'trakt_title_card.dart';
-import 'open_movies_section.dart';
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -53,9 +52,6 @@ class HomePage extends ConsumerWidget {
             ),
             const SizedBox(height: 7),
             const _WelcomePanel(),
-            const SizedBox(height: 26),
-            const OpenMoviesSection(),
-            const SizedBox(height: 26),
             if (!config.isTraktConfigured)
               const _TraktConnectionNotice()
             else ...[
@@ -318,12 +314,12 @@ class _LatestMoviesSection extends ConsumerWidget {
   }
 }
 
-class _PaxiMoviePosterCard extends StatelessWidget {
+class _PaxiMoviePosterCard extends ConsumerWidget {
   const _PaxiMoviePosterCard({required this.movie});
   final Movie movie;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return SizedBox(
       width: 142,
       child: Column(
@@ -389,8 +385,48 @@ class _PaxiMoviePosterCard extends StatelessWidget {
                 fontSize: 11,
               ),
             ),
+          if (movie.hasDownloadAsset)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _download(context, ref),
+                icon: const Icon(Icons.download_outlined, size: 17),
+                label: const Text('Download'),
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  Future<void> _download(BuildContext context, WidgetRef ref) async {
+    final repository = ref.read(downloadRepositoryProvider);
+    if (repository == null) {
+      _showMessage(context, 'Sign in and connect to PAXI before downloading.');
+      return;
+    }
+    _showMessage(context, 'Authorizing ${movie.title}…');
+    try {
+      await repository.downloadMovie(
+        movie,
+        onProgress: (progress) {
+          final fraction = progress.fraction;
+          if (fraction != null && context.mounted) {
+            _showMessage(context, 'Downloading ${(fraction * 100).round()}%');
+          }
+        },
+      );
+      if (context.mounted) {
+        _showMessage(context, 'Download saved in PAXI Downloads.');
+      }
+    } catch (error) {
+      if (context.mounted) _showMessage(context, error.toString());
+    }
+  }
+
+  void _showMessage(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 }

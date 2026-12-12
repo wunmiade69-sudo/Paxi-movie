@@ -9,8 +9,8 @@
 - Trakt metadata is read-only discovery data. It does not create a PAXI movie record, grant viewing rights, authorize streaming or unlock a download.
 - Trakt poster and backdrop artwork is downloaded and cached locally before display. Trakt image CDN URLs are not placed directly in image widgets.
 - The Trakt non-endorsement notice and attribution link are displayed in the app.
-- The Free to Watch shelf includes five films with official project/watch and licence pages. Its buttons open the official source externally; the current build does not host, mirror or play those movies inside PAXI.
-- No sponsored label is applied to open-licensed films. Sponsored placement remains disabled until a genuine sponsor/placement agreement exists.
+- The external Free to Watch shelf has been removed; Home no longer sends users outside PAXI for movie playback.
+- Published PAXI movies expose a download action only when `download_asset_id` is present. The client invokes the deployed JWT-protected `authorize-download` Edge Function and stores the returned protected media response in app-private storage. R2 keys and credentials remain server-side.
 
 ## Live checks
 

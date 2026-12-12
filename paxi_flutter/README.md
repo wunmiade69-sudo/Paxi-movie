@@ -26,7 +26,7 @@ The ignored `env/development.json` contains the Supabase project URL, Supabase p
 ## What this foundation implements
 
 - Flutter app bootstrap and runtime configuration.
-- A Free to Watch · Open Movies shelf linking to five officially published Blender open films with licence-specific attribution. These are external-source links, not PAXI-hosted streams.
+- PAXI-owned catalogue cards and Trakt discovery metadata; Trakt results never grant playback or download access.
 - PAXI dark/gold design tokens and reusable design-system components (section headers, empty states, status chips, surfaces and button styles).
 - Four primary navigation destinations matching the existing app: Home, Explore, Downloads and My Account.
 - Supabase Flutter initialization against the existing PAXI project, with Auth session persistence in secure storage.
@@ -37,7 +37,7 @@ The ignored `env/development.json` contains the Supabase project URL, Supabase p
 
 ## Not implemented yet
 
-Full catalogue/search, private artwork signing, secure stream authorization, Google IMA ad breaks, Flutterwave checkout, paid download entitlements, offline download state machines, migration of device-local files/settings, and admin/media CMS remain gated phases in `PAXI_FLUTTER_MASTER_PLAN.md`. Authentication is implemented in Phase 4, but its Flutter SDK and real-device verification gates remain outstanding.
+Private artwork signing, secure stream authorization, Google IMA ad breaks, Flutterwave checkout, migration of device-local files/settings, and admin/media CMS remain gated phases in `PAXI_FLUTTER_MASTER_PLAN.md`. Movie downloads now call the deployed JWT-protected `authorize-download` Edge Function, which performs entitlement checks and returns a short-lived protected R2 URL. Authentication is implemented in Phase 4, but real-device download acceptance remains outstanding.
 
 The current Supabase schema has no `free_with_ads` access field yet. This foundation does not mislabel all free movies as ad-supported. The explicit free-with-ads entitlement and advertising rules belong to the reviewed content-rights phase and will require a new additive migration plus server-side authorization design.
 
@@ -53,23 +53,15 @@ The current Supabase schema has no `free_with_ads` access field yet. This founda
 
 The Dart source and project files were authored in this workspace, but this environment does not have Flutter or Dart installed and cannot resolve the Supabase host from its network. Therefore `flutter pub get`, `flutter analyze`, `flutter test`, Android/iOS platform generation and a live application connection test are **not yet verified**. Do not distribute this as a release build.
 
-## Free to Watch and Sponsored Picks
-
-The Home screen includes a small open-film collection (Big Buck Bunny, Sintel, Tears of Steel, Elephants Dream and Spring). Each item links to the official Blender project/watch page and its licence evidence. PAXI shows the creator attribution and the exact CC licence. These titles are not PAXI-exclusive content, and the creators are not PAXI sponsors or endorsers. The app does not apply PAXI DRM or download controls to these links. See `docs/free-open-films.md` before changing how this content is delivered.
-
-Sponsored Picks are a separate placement type and must not be used unless a real sponsor agreement exists.
-
 ## Movie and TV discovery API
 
 PAXI uses Trakt's read-only API for Trending Movies, Trending TV Shows and title search. Add `TRAKT_CLIENT_ID` to `env/development.json` and pass the same value via your production build configuration. Artwork is downloaded into the app's support directory instead of hotlinked. This metadata API does not provide video playback; playable titles must still be published in the PAXI library and authorized by the PAXI backend.
 
 
-## Trakt discovery and free films
+## Trakt discovery
 
 The development build is configured with the registered Trakt Development Client ID. Trakt powers read-only Trending Movies, Trending TV Shows and search in Home / Explore. Movie-only and TV-only filters use their matching search endpoints; All search includes both media types. Trakt metadata is discovery-only and never grants PAXI playback or download access.
 
 Before public launch, obtain the separate Trakt Production Client ID and pass it as `TRAKT_CLIENT_ID` at build time. A production build does not fall back to the development Client ID. Never add a Trakt Client Secret to Flutter.
-
-The Free to Watch shelf contains five open-licensed Blender Foundation films and opens official watch/source pages outside PAXI. These are not sponsored titles. Sponsored Picks require a real sponsor agreement and must be clearly labelled.
 
 Verify the live Trakt integration with `dart run tool/trakt_smoke_test.dart`; then run `flutter pub get`, `dart format --set-exit-if-changed lib test tool`, `flutter analyze`, and `flutter test`.
