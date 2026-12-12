@@ -21,31 +21,14 @@ dependencies:
   path_provider: ^2.1.6
   url_launcher: ^6.3.3
   local_auth: ^3.0.2
+  flutter_svg: ^2.2.3
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  flutter_launcher_icons: ^0.14.4
-  flutter_native_splash: ^2.4.8
 
 flutter:
   uses-material-design: true
   assets:
-    - assets/brand/paxi_icon.png
-
-flutter_launcher_icons:
-  android: true
-  ios: true
-  image_path: "assets/brand/paxi_icon.png"
-  adaptive_icon_background: "#08080A"
-  adaptive_icon_foreground: "assets/brand/paxi_icon.png"
-  remove_alpha_ios: true
-  background_color_ios: "#08080A"
-
-flutter_native_splash:
-  color: "#08080A"
-  image: "assets/brand/paxi_icon.png"
-  android_12:
-    color: "#08080A"
-    image: "assets/brand/paxi_icon.png"
+    - assets/brand/paxi_icon.svg

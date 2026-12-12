@@ -1,19 +1,10 @@
-# PAXI Movie brand assets
+# PAXI Movie brand identity
 
-The PAXI mark is a gold film-strip/play monogram.
+The PAXI mark combines a gold cinema/play monogram with a charcoal background.
 
-- Display name: PAXI Movie
-- App mark: `assets/brand/paxi_icon.png`
-- Brand ground: `#08080A`
+- App display name: PAXI Movie
+- Vector logo: `assets/brand/paxi_icon.svg`
+- Brand charcoal: `#08080A`
+- Brand gold: `#F6BE4C`
 
-## Regenerate native app icons and splash screens
-
-Run from `paxi_flutter/`:
-
-```bash
-flutter pub get
-dart run flutter_launcher_icons
-dart run flutter_native_splash:create
-```
-
-GitHub Actions runs both generators before formatting, static analysis, widget tests and Trakt smoke checks.
+The Flutter header renders the SVG directly. Android uses a native VectorDrawable and an adaptive launcher icon, so no raster conversion is required for Android.

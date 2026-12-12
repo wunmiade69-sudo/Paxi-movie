@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../theme/paxi_theme.dart';
 
@@ -25,10 +26,9 @@ class PaxiBrandLockup extends StatelessWidget {
                 color: PaxiColors.gold.withValues(alpha: 0.22),
               ),
             ),
-            child: Image.asset(
-              'assets/brand/paxi_icon.png',
+            child: SvgPicture.asset(
+              'assets/brand/paxi_icon.svg',
               fit: BoxFit.contain,
-              gaplessPlayback: true,
             ),
           ),
           const SizedBox(width: 9),
