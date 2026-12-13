@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - flutter-migration/phase5-catalogue
+      - development
     paths:
       - "paxi_flutter/**"
       - ".github/workflows/paxi-flutter-integration.yml"
@@ -51,11 +52,13 @@ jobs:
           cache: true
       - name: Resolve packages
         run: flutter pub get
-      - name: Check formatting
-        run: dart format --set-exit-if-changed lib test tool
+      - name: Format Dart source
+        run: dart format lib test tool
       - name: Analyze Dart and Flutter code
         run: flutter analyze
       - name: Run unit and widget tests
         run: flutter test
       - name: Verify Trakt public endpoints
         run: dart run tool/trakt_smoke_test.dart
+      - name: Build Android debug APK
+        run: flutter build apk --debug

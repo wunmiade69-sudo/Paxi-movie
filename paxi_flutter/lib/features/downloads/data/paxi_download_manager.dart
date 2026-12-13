@@ -179,6 +179,16 @@ class PaxiDownloadManager {
       );
     }
 
+    try {
+      const permission = PermissionType.notifications;
+      var status = await FileDownloader().permissions.status(permission);
+      if (status != PermissionStatus.granted) {
+        status = await FileDownloader().permissions.request(permission);
+      }
+    } catch (_) {
+      // Notification permission is optional; it must not block file downloads.
+    }
+
     final authorization = await repository.authorizeMovieDownload(movie.id);
     final task = _createTask(
       authorization: authorization,
