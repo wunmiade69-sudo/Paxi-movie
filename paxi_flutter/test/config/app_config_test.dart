@@ -8,9 +8,10 @@ void main() {
 
       expect(config.environment, 'development');
       expect(config.isTraktConfigured, isTrue);
+      expect(config.isSupabaseConfigured, isTrue);
     });
 
-    test('accepts a configured Trakt Client ID', () {
+    test('accepts a Supabase publishable key for client access', () {
       const config = AppConfig(
         supabaseUrl: 'https://example.supabase.co',
         supabasePublishableKey: 'sb_publishable_example',
@@ -18,7 +19,30 @@ void main() {
         environment: 'development',
       );
 
-      expect(config.isTraktConfigured, isTrue);
+      expect(config.isSupabaseConfigured, isTrue);
+    });
+
+    test('continues to accept a legacy anon JWT for existing clients', () {
+      const config = AppConfig(
+        supabaseUrl: 'https://example.supabase.co',
+        supabasePublishableKey:
+            'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.signature',
+        traktClientId: '12345678901234567890123456789012',
+        environment: 'development',
+      );
+
+      expect(config.isSupabaseConfigured, isTrue);
+    });
+
+    test('rejects a Supabase secret key in a Flutter client', () {
+      const config = AppConfig(
+        supabaseUrl: 'https://example.supabase.co',
+        supabasePublishableKey: 'sb_secret_do_not_use_in_flutter',
+        traktClientId: '12345678901234567890123456789012',
+        environment: 'development',
+      );
+
+      expect(config.isSupabaseConfigured, isFalse);
     });
 
     test('recognizes the registered development Client ID', () {
