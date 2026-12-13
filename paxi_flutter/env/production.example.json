@@ -1,6 +1,6 @@
 {
-  "SUPABASE_URL": "https://YOUR_PROJECT_REF.supabase.co",
-  "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_REPLACE_ME",
+  "SUPABASE_URL": "https://xdsnggarnjxqesascjhf.supabase.co",
+  "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_zQQu-U03Dkf8RwWIDaqKkA_oE3MRMap",
   "APP_ENV": "production",
   "TRAKT_CLIENT_ID": "PASTE_YOUR_TRAKT_PRODUCTION_CLIENT_ID_HERE"
 }
