@@ -5,14 +5,13 @@ import '../domain/trakt_title.dart';
 import 'trakt_artwork.dart';
 
 void showTraktTitleDetails(BuildContext context, TraktTitle title) {
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: PaxiColors.card,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+  Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: Text(title.title)),
+        body: _TraktTitleDetails(title: title),
+      ),
     ),
-    builder: (context) => _TraktTitleDetails(title: title),
   );
 }
 
