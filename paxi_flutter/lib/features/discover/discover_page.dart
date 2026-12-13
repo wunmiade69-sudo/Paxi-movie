@@ -145,10 +145,8 @@ class _DiscoverTrendingSections extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final genreLabel = genre == null
-        ? null
-        : genre
-              .split('-')
+    final genreLabel = genre
+        ?.split('-')
               .map(
                 (part) => part.isEmpty
                     ? part
