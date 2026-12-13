@@ -128,8 +128,7 @@ class _DownloadCard extends ConsumerWidget {
                       Text(
                         item.progress == null
                             ? 'Waiting for a connection'
-                            : (item.progress! * 100).round().toString() +
-                                '% complete',
+                            : '${(item.progress! * 100).round()}% complete',
                         style: const TextStyle(
                           color: PaxiColors.textSecondary,
                           fontSize: 10,

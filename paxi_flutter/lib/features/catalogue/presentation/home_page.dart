@@ -401,7 +401,7 @@ class _PaxiMoviePosterCard extends ConsumerWidget {
 
   Future<void> _download(BuildContext context, WidgetRef ref) async {
     final manager = ref.read(paxiDownloadManagerProvider);
-    _showMessage(context, 'Preparing ' + movie.title + ' for background download…');
+    _showMessage(context, 'Preparing ${movie.title} for background download…');
     try {
       await manager.startDownload(movie);
       if (context.mounted) {
