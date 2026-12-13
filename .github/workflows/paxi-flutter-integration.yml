@@ -60,8 +60,8 @@ jobs:
         run: flutter test
       - name: Verify Trakt public endpoints
         run: dart run tool/trakt_smoke_test.dart
-      - name: Build Android debug APK
-        run: flutter build apk --debug
+      - name: Build Android debug APK with Supabase configured
+        run: flutter build apk --debug --dart-define-from-file=env/development.example.json
       - name: Upload installable Android debug APK
         uses: actions/upload-artifact@v4
         with:
