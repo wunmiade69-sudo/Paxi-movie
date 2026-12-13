@@ -43,10 +43,33 @@ class TraktApiClient implements CatalogueMetadataProvider {
       _getTitles('/shows/trending', mediaType: 'show', limit: limit);
 
   @override
+  Future<List<TraktTitle>> popularMovies({String? genre, int limit = 20}) =>
+      _getTitles('/movies/popular', mediaType: 'movie', limit: limit, genre: genre);
+
+  @override
+  Future<List<TraktTitle>> popularShows({String? genre, int limit = 20}) =>
+      _getTitles('/shows/popular', mediaType: 'show', limit: limit, genre: genre);
+
+  @override
+  Future<List<TraktTitle>> recentMovieReleases({int days = 30, int limit = 20}) {
+    final safeDays = days.clamp(1, 33).toInt();
+    final startDate = DateTime.now()
+        .subtract(Duration(days: safeDays))
+        .toIso8601String()
+        .substring(0, 10);
+    return _getTitles(
+      '/calendars/all/movies/$startDate/$safeDays',
+      mediaType: 'movie',
+      limit: limit,
+    );
+  }
+
+  @override
   Future<List<TraktTitle>> searchTitles(
     String phrase, {
     String mediaType = 'all',
     int limit = 20,
+    String? genre,
   }) async {
     final query = phrase.trim();
     if (query.isEmpty) return const [];
@@ -58,6 +81,7 @@ class TraktApiClient implements CatalogueMetadataProvider {
         mediaType: 'movie',
         limit: safeLimit,
         query: query,
+        genre: genre,
       );
     }
     if (mediaType == 'show') {
@@ -82,12 +106,14 @@ class TraktApiClient implements CatalogueMetadataProvider {
         mediaType: 'movie',
         limit: safeLimit,
         query: query,
+        genre: genre,
       ),
       _getTitles(
         '/search/show',
         mediaType: 'show',
         limit: safeLimit,
         query: query,
+        genre: genre,
       ),
     ]);
 
@@ -113,6 +139,7 @@ class TraktApiClient implements CatalogueMetadataProvider {
     required String mediaType,
     required int limit,
     String? query,
+    String? genre,
   }) {
     final safeLimit = limit.clamp(1, 30).toInt();
     final uri = Uri.https(_baseHost, path, {
@@ -120,6 +147,7 @@ class TraktApiClient implements CatalogueMetadataProvider {
       'page': '1',
       'limit': '$safeLimit',
       if (query != null) 'query': query,
+      if (genre != null && genre.trim().isNotEmpty) 'genres': genre.trim(),
     });
     final cacheKey = uri.toString();
     final cached = _cache[cacheKey];
