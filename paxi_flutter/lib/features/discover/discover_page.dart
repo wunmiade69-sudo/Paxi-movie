@@ -145,22 +145,32 @@ class _DiscoverTrendingSections extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final genreLabel = genre == null
+        ? null
+        : genre
+              .split('-')
+              .map(
+                (part) => part.isEmpty
+                    ? part
+                    : '${part[0].toUpperCase()}${part.substring(1)}',
+              )
+              .join(' ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _TrendingDiscoverRow(
-          title: genre == null
+          title: genreLabel == null
               ? 'Trending Movies'
-              : 'Popular ${genre[0].toUpperCase()}${genre.substring(1)} Movies',
+              : 'Popular $genreLabel Movies',
           items: genre == null
               ? ref.watch(trendingMoviesProvider)
               : ref.watch(popularMoviesProvider(genre)),
         ),
         const SizedBox(height: 24),
         _TrendingDiscoverRow(
-          title: genre == null
+          title: genreLabel == null
               ? 'Trending TV Shows'
-              : 'Popular ${genre[0].toUpperCase()}${genre.substring(1)} TV Shows',
+              : 'Popular $genreLabel TV Shows',
           items: genre == null
               ? ref.watch(trendingShowsProvider)
               : ref.watch(popularShowsProvider(genre)),
