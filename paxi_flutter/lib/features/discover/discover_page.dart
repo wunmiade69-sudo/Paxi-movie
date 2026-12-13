@@ -233,7 +233,11 @@ class _TrendingDiscoverRow extends StatelessWidget {
 }
 
 class _SearchResults extends ConsumerWidget {
-  const _SearchResults({required this.query, required this.filter, this.genre});
+  const _SearchResults({
+    required this.query,
+    required this.filter,
+    this.genre,
+  });
   final String query;
   final String filter;
   final String? genre;
@@ -256,7 +260,9 @@ class _SearchResults extends ConsumerWidget {
         message: error.toString(),
         actionLabel: 'Try again',
         onAction: () => ref.invalidate(
-          searchTraktTitlesProvider((phrase: query, mediaType: filter, genre: genre)),
+          searchTraktTitlesProvider(
+            (phrase: query, mediaType: filter, genre: genre),
+          ),
         ),
       ),
       data: (items) {
