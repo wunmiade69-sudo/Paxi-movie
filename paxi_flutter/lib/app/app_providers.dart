@@ -64,7 +64,8 @@ final trendingMoviesProvider = FutureProvider<List<TraktTitle>>((ref) async {
   return client.trendingMovies();
 });
 
-final popularMoviesProvider = FutureProvider.family<List<TraktTitle>, String?>((ref, genre) async {
+final popularMoviesProvider =
+    FutureProvider.family<List<TraktTitle>, String?>((ref, genre) async {
   final client = ref.watch(catalogueMetadataProvider);
   if (client == null) {
     throw StateError('Add TRAKT_CLIENT_ID to connect the movie catalogue.');
@@ -72,7 +73,8 @@ final popularMoviesProvider = FutureProvider.family<List<TraktTitle>, String?>((
   return client.popularMovies(genre: genre);
 });
 
-final popularShowsProvider = FutureProvider.family<List<TraktTitle>, String?>((ref, genre) async {
+final popularShowsProvider =
+    FutureProvider.family<List<TraktTitle>, String?>((ref, genre) async {
   final client = ref.watch(catalogueMetadataProvider);
   if (client == null) {
     throw StateError('Add TRAKT_CLIENT_ID to connect the movie catalogue.');
@@ -80,7 +82,8 @@ final popularShowsProvider = FutureProvider.family<List<TraktTitle>, String?>((r
   return client.popularShows(genre: genre);
 });
 
-final recentMovieReleasesProvider = FutureProvider<List<TraktTitle>>((ref) async {
+final recentMovieReleasesProvider =
+    FutureProvider<List<TraktTitle>>((ref) async {
   final client = ref.watch(catalogueMetadataProvider);
   if (client == null) {
     throw StateError('Add TRAKT_CLIENT_ID to connect the movie catalogue.');
@@ -111,7 +114,6 @@ final searchTraktTitlesProvider =
         genre: request.genre,
       );
     });
-
 
 final paxiDownloadManagerProvider = Provider<PaxiDownloadManager>(
   (ref) => PaxiDownloadManager.instance,
