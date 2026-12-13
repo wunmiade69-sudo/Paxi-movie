@@ -234,7 +234,7 @@ class _SearchResults extends ConsumerWidget {
         message: error.toString(),
         actionLabel: 'Try again',
         onAction: () => ref.invalidate(
-          searchTraktTitlesProvider((phrase: query, mediaType: filter)),
+          searchTraktTitlesProvider((phrase: query, mediaType: filter, genre: genre)),
         ),
       ),
       data: (items) {
