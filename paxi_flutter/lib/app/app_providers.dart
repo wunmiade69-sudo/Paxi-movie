@@ -93,13 +93,13 @@ final trendingShowsProvider = FutureProvider<List<TraktTitle>>((ref) async {
 final searchTraktTitlesProvider =
     FutureProvider.family<
       List<TraktTitle>,
-      ({String phrase, String mediaType})
+      ({String phrase, String mediaType, String? genre})
     >((ref, request) async {
       final client = ref.watch(catalogueMetadataProvider);
       if (client == null) {
         throw StateError('Add TRAKT_CLIENT_ID to connect the movie catalogue.');
       }
-      return client.searchTitles(request.phrase, mediaType: request.mediaType);
+      return client.searchTitles(request.phrase, mediaType: request.mediaType, genre: request.genre);
     });
 
 
