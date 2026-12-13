@@ -152,7 +152,7 @@ class _DownloadCard extends ConsumerWidget {
               ),
             ),
           ],
-          if (item.status == TaskStatus.complete && !item.completionPending)
+          if (item.isComplete && !item.completionPending)
             const Padding(
               padding: EdgeInsets.only(top: 10),
               child: Text(

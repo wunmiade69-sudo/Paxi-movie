@@ -43,6 +43,8 @@ class PaxiDownloadEntry {
 
   bool get isPaused => status == TaskStatus.paused;
 
+  bool get isComplete => status == TaskStatus.complete;
+
   bool get canRetry =>
       status == TaskStatus.failed || status == TaskStatus.notFound;
 
@@ -169,9 +171,10 @@ class PaxiDownloadManager {
     final alreadyQueued = _snapshot(ownerUserId: ownerUserId).any(
       (entry) =>
           entry.movieId == movie.id &&
-          entry.status != TaskStatus.failed &&
-          entry.status != TaskStatus.notFound &&
-          entry.status != TaskStatus.canceled,
+          (entry.isActive ||
+              entry.isPaused ||
+              entry.completionPending ||
+              entry.failurePending),
     );
     if (alreadyQueued) {
       throw const DownloadServiceException(
