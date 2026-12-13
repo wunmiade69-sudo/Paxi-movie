@@ -105,7 +105,11 @@ final searchTraktTitlesProvider =
       if (client == null) {
         throw StateError('Add TRAKT_CLIENT_ID to connect the movie catalogue.');
       }
-      return client.searchTitles(request.phrase, mediaType: request.mediaType, genre: request.genre);
+      return client.searchTitles(
+        request.phrase,
+        mediaType: request.mediaType,
+        genre: request.genre,
+      );
     });
 
 
