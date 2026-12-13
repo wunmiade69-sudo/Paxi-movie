@@ -23,6 +23,22 @@ Future<void> main() async {
         () async => (await client.trendingShows(limit: 3)).length,
       ),
       (
+        'Popular Movies',
+        () async => (await client.popularMovies(limit: 3)).length,
+      ),
+      (
+        'Popular TV Shows',
+        () async => (await client.popularShows(limit: 3)).length,
+      ),
+      (
+        'Drama Movies',
+        () async => (await client.popularMovies(genre: 'drama', limit: 3)).length,
+      ),
+      (
+        'Recent Movie Releases',
+        () async => (await client.recentMovieReleases(days: 30, limit: 3)).length,
+      ),
+      (
         'Movie Search',
         () async => (await client.searchTitles(
           'The Matrix',
