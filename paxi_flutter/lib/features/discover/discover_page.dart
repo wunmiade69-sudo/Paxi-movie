@@ -100,11 +100,13 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               ('Romance', 'romance'),
               ('Sci-Fi', 'science-fiction'),
               ('Thriller', 'thriller'),
-            ].map((item) => ChoiceChip(
-              label: Text(item.$1),
-              selected: _genre == item.$2,
-              onSelected: (_) => setState(() => _genre = item.$2),
-            )).toList(),
+            ].map(
+              (item) => ChoiceChip(
+                label: Text(item.$1),
+                selected: _genre == item.$2,
+                onSelected: (_) => setState(() => _genre = item.$2),
+              ),
+            ).toList(),
           ),
           const SizedBox(height: 14),
           SegmentedButton<String>(
@@ -147,13 +149,21 @@ class _DiscoverTrendingSections extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _TrendingDiscoverRow(
-          title: genre == null ? 'Trending Movies' : 'Popular ${genre[0].toUpperCase()}${genre.substring(1)} Movies',
-          items: genre == null ? ref.watch(trendingMoviesProvider) : ref.watch(popularMoviesProvider(genre)),
+          title: genre == null
+              ? 'Trending Movies'
+              : 'Popular ${genre[0].toUpperCase()}${genre.substring(1)} Movies',
+          items: genre == null
+              ? ref.watch(trendingMoviesProvider)
+              : ref.watch(popularMoviesProvider(genre)),
         ),
         const SizedBox(height: 24),
         _TrendingDiscoverRow(
-          title: genre == null ? 'Trending TV Shows' : 'Popular ${genre[0].toUpperCase()}${genre.substring(1)} TV Shows',
-          items: genre == null ? ref.watch(trendingShowsProvider) : ref.watch(popularShowsProvider(genre)),
+          title: genre == null
+              ? 'Trending TV Shows'
+              : 'Popular ${genre[0].toUpperCase()}${genre.substring(1)} TV Shows',
+          items: genre == null
+              ? ref.watch(trendingShowsProvider)
+              : ref.watch(popularShowsProvider(genre)),
         ),
       ],
     );
@@ -221,7 +231,9 @@ class _SearchResults extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final results = ref.watch(
-      searchTraktTitlesProvider((phrase: query, mediaType: filter, genre: genre)),
+      searchTraktTitlesProvider(
+        (phrase: query, mediaType: filter, genre: genre),
+      ),
     );
     return results.when(
       loading: () => const Padding(
