@@ -8,6 +8,7 @@ import '../features/catalogue/data/catalogue_metadata_provider.dart';
 import '../features/catalogue/data/trakt_api_client.dart';
 import '../features/catalogue/domain/trakt_title.dart';
 import '../features/downloads/data/download_repository.dart';
+import '../features/downloads/data/paxi_download_manager.dart';
 
 final appConfigProvider = Provider<AppConfig>(
   (ref) => throw UnimplementedError('AppConfig must be supplied at startup.'),
@@ -82,3 +83,16 @@ final searchTraktTitlesProvider =
       }
       return client.searchTitles(request.phrase, mediaType: request.mediaType);
     });
+
+
+final paxiDownloadManagerProvider = Provider<PaxiDownloadManager>(
+  (ref) => PaxiDownloadManager.instance,
+);
+
+final paxiDownloadsProvider = StreamProvider<List<PaxiDownloadEntry>>((ref) {
+  ref.watch(authStateChangesProvider);
+  final ownerUserId = ref.watch(supabaseClientProvider)?.auth.currentUser?.id;
+  final manager = ref.watch(paxiDownloadManagerProvider);
+  manager.onSessionChanged();
+  return manager.watchDownloads(ownerUserId: ownerUserId);
+});

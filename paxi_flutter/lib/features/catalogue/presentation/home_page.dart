@@ -400,27 +400,23 @@ class _PaxiMoviePosterCard extends ConsumerWidget {
   }
 
   Future<void> _download(BuildContext context, WidgetRef ref) async {
-    final repository = ref.read(downloadRepositoryProvider);
-    if (repository == null) {
-      _showMessage(context, 'Sign in and connect to PAXI before downloading.');
-      return;
-    }
-    _showMessage(context, 'Authorizing ${movie.title}…');
+    final manager = ref.read(paxiDownloadManagerProvider);
+    _showMessage(context, 'Preparing ' + movie.title + ' for background download…');
     try {
-      await repository.downloadMovie(
-        movie,
-        onProgress: (progress) {
-          final fraction = progress.fraction;
-          if (fraction != null && context.mounted) {
-            _showMessage(context, 'Downloading ${(fraction * 100).round()}%');
-          }
-        },
-      );
+      await manager.startDownload(movie);
       if (context.mounted) {
-        _showMessage(context, 'Download saved in PAXI Downloads.');
+        _showMessage(
+          context,
+          'Download added. Follow its progress in PAXI Downloads.',
+        );
       }
     } catch (error) {
-      if (context.mounted) _showMessage(context, error.toString());
+      if (context.mounted) {
+        _showMessage(
+          context,
+          error.toString().replaceFirst('Exception: ', ''),
+        );
+      }
     }
   }
 

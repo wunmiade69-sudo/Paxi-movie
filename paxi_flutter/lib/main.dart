@@ -6,6 +6,8 @@ import 'app/app_providers.dart';
 import 'app/paxi_app.dart';
 import 'config/app_config.dart';
 import 'core/storage/paxi_secure_storage.dart';
+import 'features/downloads/data/download_repository.dart';
+import 'features/downloads/data/paxi_download_manager.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,6 +30,12 @@ Future<void> main() async {
           'Supabase could not be initialized. Check app configuration and network access.';
     }
   }
+
+  await PaxiDownloadManager.instance.initialize(
+    config.isSupabaseConfigured && startupError == null
+        ? DownloadRepository(Supabase.instance.client)
+        : null,
+  );
 
   runApp(
     ProviderScope(
