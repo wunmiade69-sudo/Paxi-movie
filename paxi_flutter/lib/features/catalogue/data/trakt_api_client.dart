@@ -43,15 +43,32 @@ class TraktApiClient implements CatalogueMetadataProvider {
       _getTitles('/shows/trending', mediaType: 'show', limit: limit);
 
   @override
-  Future<List<TraktTitle>> popularMovies({String? genre, int limit = 20}) =>
-      _getTitles('/movies/popular', mediaType: 'movie', limit: limit, genre: genre);
+  Future<List<TraktTitle>> popularMovies({
+    String? genre,
+    int limit = 20,
+  }) => _getTitles(
+    '/movies/popular',
+    mediaType: 'movie',
+    limit: limit,
+    genre: genre,
+  );
 
   @override
-  Future<List<TraktTitle>> popularShows({String? genre, int limit = 20}) =>
-      _getTitles('/shows/popular', mediaType: 'show', limit: limit, genre: genre);
+  Future<List<TraktTitle>> popularShows({
+    String? genre,
+    int limit = 20,
+  }) => _getTitles(
+    '/shows/popular',
+    mediaType: 'show',
+    limit: limit,
+    genre: genre,
+  );
 
   @override
-  Future<List<TraktTitle>> recentMovieReleases({int days = 30, int limit = 20}) {
+  Future<List<TraktTitle>> recentMovieReleases({
+    int days = 30,
+    int limit = 20,
+  }) {
     final safeDays = days.clamp(1, 33).toInt();
     final startDate = DateTime.now()
         .subtract(Duration(days: safeDays))
