@@ -1,21 +1,96 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../catalogue/domain/movie.dart';
+class DownloadServiceException implements Exception {
+  const DownloadServiceException(
+    this.message, {
+    this.code,
+    this.statusCode,
+  });
 
-class DownloadProgress {
-  const DownloadProgress({required this.receivedBytes, this.totalBytes});
+  final String message;
+  final String? code;
+  final int? statusCode;
 
-  final int receivedBytes;
-  final int? totalBytes;
+  @override
+  String toString() => message;
+}
 
-  double? get fraction {
-    final total = totalBytes;
-    if (total == null || total <= 0) return null;
-    return receivedBytes / total;
+class DownloadAuthorization {
+  const DownloadAuthorization({
+    required this.requestId,
+    required this.ownerUserId,
+    required this.url,
+    required this.filename,
+    this.contentType,
+    this.contentLength,
+    this.expiresAt,
+    this.source,
+    this.passExpiresAt,
+  });
+
+  final String requestId;
+  final String ownerUserId;
+  final String url;
+  final String filename;
+  final String? contentType;
+  final int? contentLength;
+  final DateTime? expiresAt;
+  final String? source;
+  final String? passExpiresAt;
+
+  factory DownloadAuthorization.fromResponse(
+    Map<String, dynamic> data, {
+    required String ownerUserId,
+  }) {
+    final requestId = _firstString(data, const ['requestId', 'request_id']);
+    final url = _firstString(data, const ['url', 'downloadUrl', 'signedUrl']);
+    final uri = url == null ? null : Uri.tryParse(url);
+
+    if (requestId == null || requestId.isEmpty) {
+      throw const DownloadServiceException(
+        'PAXI did not return a download request reference.',
+      );
+    }
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      throw const DownloadServiceException(
+        'PAXI did not return a secure download address.',
+      );
+    }
+
+    return DownloadAuthorization(
+      requestId: requestId,
+      ownerUserId: ownerUserId,
+      url: uri.toString(),
+      filename: _firstString(data, const ['filename', 'fileName']) ??
+          'paxi-movie.mp4',
+      contentType: _firstString(data, const ['contentType', 'content_type']),
+      contentLength: _asInt(data['contentLength'] ?? data['content_length']),
+      expiresAt: DateTime.tryParse(
+        _firstString(data, const ['expiresAt', 'expires_at']) ?? '',
+      ),
+      source: _firstString(data, const ['source']),
+      passExpiresAt: _firstString(
+        data,
+        const ['passExpiresAt', 'pass_expires_at'],
+      ),
+    );
+  }
+
+  static String? _firstString(Map<String, dynamic> data, List<String> keys) {
+    for (final key in keys) {
+      final value = data[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
+  }
+
+  static int? _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.round();
+    if (value is String) return int.tryParse(value);
+    return null;
   }
 }
 
@@ -24,117 +99,135 @@ class DownloadRepository {
 
   final SupabaseClient _client;
 
-  Future<File> downloadMovie(
-    Movie movie, {
-    void Function(DownloadProgress progress)? onProgress,
-  }) async {
-    final session = _client.auth.currentSession;
-    if (session == null) {
-      throw StateError('Sign in before downloading a movie.');
-    }
-    if (!movie.hasDownloadAsset) {
-      throw StateError('This movie is not currently available for download.');
-    }
+  String? get currentUserId => _client.auth.currentUser?.id;
 
-    final authorization = await _client.functions.invoke(
-      'authorize-download',
-      body: {'movieId': movie.id},
-    );
-    final data = _asMap(authorization.data);
-    final url = _findString(data, const [
-      'downloadUrl',
-      'signedUrl',
-      'url',
-      'download_url',
-      'signed_url',
-    ]);
-    if (url == null) {
-      throw StateError(
-        _findString(data, const ['message', 'error']) ??
-            'PAXI could not authorize this download.',
+  Future<DownloadAuthorization> authorizeMovieDownload(String movieId) async {
+    final userId = currentUserId;
+    if (_client.auth.currentSession == null || userId == null) {
+      throw const DownloadServiceException(
+        'Sign in to your PAXI account before downloading.',
       );
     }
 
-    final uri = Uri.tryParse(url);
-    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-      throw StateError('The download service returned an invalid media URL.');
-    }
-
-    final directory = await getApplicationDocumentsDirectory();
-    final downloadsDirectory = Directory('${directory.path}/paxi-downloads');
-    await downloadsDirectory.create(recursive: true);
-    final safeName = _safeFilename(movie.slug);
-    final partial = File('${downloadsDirectory.path}/$safeName.partial');
-    final destination = File('${downloadsDirectory.path}/$safeName.mp4');
-
-    final request = await HttpClient().getUrl(uri);
-    request.followRedirects = false;
-    final response = await request.close();
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException(
-        'Protected media request failed (${response.statusCode}).',
-        uri: uri,
-      );
-    }
-
-    final sink = partial.openWrite();
-    var received = 0;
     try {
-      await for (final chunk in response) {
-        sink.add(chunk);
-        received += chunk.length;
-        onProgress?.call(
-          DownloadProgress(
-            receivedBytes: received,
-            totalBytes: response.contentLength > 0
-                ? response.contentLength
-                : null,
-          ),
+      final response = await _client.functions.invoke(
+        'authorize-download',
+        body: {'movieId': movieId},
+      );
+      return DownloadAuthorization.fromResponse(
+        _payload(response.data),
+        ownerUserId: userId,
+      );
+    } catch (error) {
+      if (error is DownloadServiceException) rethrow;
+      throw _toServiceException(error);
+    }
+  }
+
+  Future<DownloadAuthorization> refreshMovieDownload({
+    required String requestId,
+    required String ownerUserId,
+  }) async {
+    _ensureSameUser(ownerUserId);
+    try {
+      final response = await _client.functions.invoke(
+        'authorize-download',
+        body: {'requestId': requestId},
+      );
+      return DownloadAuthorization.fromResponse(
+        _payload(response.data),
+        ownerUserId: ownerUserId,
+      );
+    } catch (error) {
+      if (error is DownloadServiceException) rethrow;
+      throw _toServiceException(error);
+    }
+  }
+
+  Future<void> completeMovieDownload({
+    required String requestId,
+    required String ownerUserId,
+    required bool completed,
+    String? failureReason,
+  }) async {
+    _ensureSameUser(ownerUserId);
+    try {
+      final response = await _client.functions.invoke(
+        'complete-download',
+        body: {
+          'requestId': requestId,
+          'status': completed ? 'completed' : 'failed',
+          if (failureReason != null) 'failureReason': failureReason,
+        },
+      );
+      final data = _payload(response.data);
+      if (data['ok'] != true) {
+        throw DownloadServiceException(
+          _firstString(data, const ['error', 'message']) ??
+              'PAXI could not confirm the download.',
+          code: _firstString(data, const ['code']),
         );
       }
-      await sink.flush();
-    } finally {
-      await sink.close();
+    } catch (error) {
+      if (error is DownloadServiceException) rethrow;
+      throw _toServiceException(error);
     }
-    await partial.rename(destination.path);
-    return destination;
   }
 
-  Future<List<File>> listDownloads() async {
-    final directory = await getApplicationDocumentsDirectory();
-    final downloadsDirectory = Directory('${directory.path}/paxi-downloads');
-    if (!await downloadsDirectory.exists()) return const [];
-    return downloadsDirectory
-        .list()
-        .where((entity) => entity is File && entity.path.endsWith('.mp4'))
-        .cast<File>()
-        .toList();
+  void _ensureSameUser(String ownerUserId) {
+    if (_client.auth.currentSession == null || currentUserId != ownerUserId) {
+      throw const DownloadServiceException(
+        'Sign back into the PAXI account that started this download to finish it.',
+      );
+    }
   }
 
-  static Map<String, dynamic> _asMap(dynamic value) {
-    if (value is Map<String, dynamic>) return value;
-    if (value is Map) return Map<String, dynamic>.from(value);
+  static Map<String, dynamic> _payload(dynamic value) {
+    if (value is Map) {
+      final map = Map<String, dynamic>.from(value);
+      final nested = map['data'] ?? map['result'];
+      if (nested is Map) return Map<String, dynamic>.from(nested);
+      if (nested is String) {
+        try {
+          return _payload(jsonDecode(nested));
+        } catch (_) {}
+      }
+      return map;
+    }
     if (value is String) {
-      final decoded = jsonDecode(value);
-      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      try {
+        return _payload(jsonDecode(value));
+      } catch (_) {}
     }
-    return const {};
+    return <String, dynamic>{};
   }
 
-  static String? _findString(Map<String, dynamic> data, List<String> keys) {
+  static String? _firstString(Map<String, dynamic> data, List<String> keys) {
     for (final key in keys) {
       final value = data[key];
       if (value is String && value.trim().isNotEmpty) return value.trim();
     }
-    final nested = data['data'];
-    if (nested is Map) {
-      return _findString(Map<String, dynamic>.from(nested), keys);
-    }
     return null;
   }
 
-  static String _safeFilename(String value) {
-    final sanitized = value.replaceAll(RegExp(r'[^a-zA-Z0-9._-]+'), '_');
-    return sanitized.isEmpty ? 'paxi-movie' : sanitized;
+  static DownloadServiceException _toServiceException(Object error) {
+    dynamic details;
+    dynamic status;
+    try {
+      details = (error as dynamic).details;
+      status = (error as dynamic).status;
+    } catch (_) {}
+
+    final data = _payload(details);
+    final message = _firstString(data, const ['error', 'message']);
+    final code = _firstString(data, const ['code']);
+    final statusCode = status is int ? status : null;
+    final raw = error.toString().replaceFirst('FunctionException: ', '');
+
+    return DownloadServiceException(
+      message ?? raw,
+      code: code,
+      statusCode: statusCode,
+    );
   }
 }
