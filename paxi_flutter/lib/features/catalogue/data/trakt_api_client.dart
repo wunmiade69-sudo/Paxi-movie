@@ -90,6 +90,7 @@ class TraktApiClient implements CatalogueMetadataProvider {
         mediaType: 'show',
         limit: safeLimit,
         query: query,
+        genre: genre,
       );
     }
     if (mediaType != 'all') {
