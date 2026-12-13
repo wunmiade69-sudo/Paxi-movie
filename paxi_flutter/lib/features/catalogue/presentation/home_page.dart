@@ -66,6 +66,24 @@ class HomePage extends ConsumerWidget {
                 titles: ref.watch(trendingShowsProvider),
                 emptyMessage: 'No trending TV shows are available right now.',
               ),
+              const SizedBox(height: 24),
+              _TrendingSection(
+                title: 'Popular Movies',
+                titles: ref.watch(popularMoviesProvider(null)),
+                emptyMessage: 'No popular movies are available right now.',
+              ),
+              const SizedBox(height: 24),
+              _TrendingSection(
+                title: 'Popular TV Shows',
+                titles: ref.watch(popularShowsProvider(null)),
+                emptyMessage: 'No popular TV shows are available right now.',
+              ),
+              const SizedBox(height: 24),
+              _TrendingSection(
+                title: 'Recently Released',
+                titles: ref.watch(recentMovieReleasesProvider),
+                emptyMessage: 'No recent movie releases are available right now.',
+              ),
               const SizedBox(height: 22),
             ],
             if (client != null) ...[
