@@ -64,6 +64,24 @@ final trendingMoviesProvider = FutureProvider<List<TraktTitle>>((ref) async {
   return client.trendingMovies();
 });
 
+final popularMoviesProvider = FutureProvider.family<List<TraktTitle>, String?>((ref, genre) async {
+  final client = ref.watch(catalogueMetadataProvider);
+  if (client == null) throw StateError('Add TRAKT_CLIENT_ID to connect the movie catalogue.');
+  return client.popularMovies(genre: genre);
+});
+
+final popularShowsProvider = FutureProvider.family<List<TraktTitle>, String?>((ref, genre) async {
+  final client = ref.watch(catalogueMetadataProvider);
+  if (client == null) throw StateError('Add TRAKT_CLIENT_ID to connect the movie catalogue.');
+  return client.popularShows(genre: genre);
+});
+
+final recentMovieReleasesProvider = FutureProvider<List<TraktTitle>>((ref) async {
+  final client = ref.watch(catalogueMetadataProvider);
+  if (client == null) throw StateError('Add TRAKT_CLIENT_ID to connect the movie catalogue.');
+  return client.recentMovieReleases();
+});
+
 final trendingShowsProvider = FutureProvider<List<TraktTitle>>((ref) async {
   final client = ref.watch(catalogueMetadataProvider);
   if (client == null) {
