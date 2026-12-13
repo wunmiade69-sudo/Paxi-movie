@@ -22,6 +22,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Timer? _debounce;
   String _query = '';
   String _filter = 'all';
+  String? _genre;
 
   @override
   void dispose() {
@@ -84,6 +85,28 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             ),
           ),
           const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ('All genres', null),
+              ('Action', 'action'),
+              ('Adventure', 'adventure'),
+              ('Comedy', 'comedy'),
+              ('Crime', 'crime'),
+              ('Drama', 'drama'),
+              ('Fantasy', 'fantasy'),
+              ('Horror', 'horror'),
+              ('Romance', 'romance'),
+              ('Sci-Fi', 'science-fiction'),
+              ('Thriller', 'thriller'),
+            ].map((item) => ChoiceChip(
+              label: Text(item.$1),
+              selected: _genre == item.$2,
+              onSelected: (_) => setState(() => _genre = item.$2),
+            )).toList(),
+          ),
+          const SizedBox(height: 14),
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(value: 'all', label: Text('All')),
@@ -104,9 +127,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                   'Add your free Trakt Client ID in the app build configuration to load trending titles and search results.',
             )
           else if (_query.isEmpty)
-            const _DiscoverTrendingSections()
+            _DiscoverTrendingSections(genre: _genre)
           else
-            _SearchResults(query: _query, filter: _filter),
+            _SearchResults(query: _query, filter: _filter, genre: _genre),
           if (config.isTraktConfigured) const TraktAttribution(),
         ],
       ),
@@ -115,7 +138,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
 }
 
 class _DiscoverTrendingSections extends ConsumerWidget {
-  const _DiscoverTrendingSections();
+  const _DiscoverTrendingSections({this.genre});
+  final String? genre;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -123,13 +147,13 @@ class _DiscoverTrendingSections extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _TrendingDiscoverRow(
-          title: 'Trending Movies',
-          items: ref.watch(trendingMoviesProvider),
+          title: genre == null ? 'Trending Movies' : 'Popular ${genre[0].toUpperCase()}${genre.substring(1)} Movies',
+          items: genre == null ? ref.watch(trendingMoviesProvider) : ref.watch(popularMoviesProvider(genre)),
         ),
         const SizedBox(height: 24),
         _TrendingDiscoverRow(
-          title: 'Trending TV Shows',
-          items: ref.watch(trendingShowsProvider),
+          title: genre == null ? 'Trending TV Shows' : 'Popular ${genre[0].toUpperCase()}${genre.substring(1)} TV Shows',
+          items: genre == null ? ref.watch(trendingShowsProvider) : ref.watch(popularShowsProvider(genre)),
         ),
       ],
     );
@@ -189,14 +213,15 @@ class _TrendingDiscoverRow extends StatelessWidget {
 }
 
 class _SearchResults extends ConsumerWidget {
-  const _SearchResults({required this.query, required this.filter});
+  const _SearchResults({required this.query, required this.filter, this.genre});
   final String query;
   final String filter;
+  final String? genre;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final results = ref.watch(
-      searchTraktTitlesProvider((phrase: query, mediaType: filter)),
+      searchTraktTitlesProvider((phrase: query, mediaType: filter, genre: genre)),
     );
     return results.when(
       loading: () => const Padding(
