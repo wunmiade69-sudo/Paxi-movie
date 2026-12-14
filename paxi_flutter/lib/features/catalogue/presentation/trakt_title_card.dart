@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/app_providers.dart';
 import '../../../core/theme/paxi_theme.dart';
+import '../data/movie_repository.dart';
 import '../domain/trakt_title.dart';
+import 'movie_details_page.dart';
 import 'trakt_artwork.dart';
 
 void showTraktTitleDetails(BuildContext context, TraktTitle title) {
@@ -130,13 +134,84 @@ class TraktGridCard extends StatelessWidget {
   }
 }
 
-class _TraktTitleDetails extends StatelessWidget {
+class _TraktTitleDetails extends ConsumerStatefulWidget {
   const _TraktTitleDetails({required this.title});
 
   final TraktTitle title;
 
   @override
+  ConsumerState<_TraktTitleDetails> createState() => _TraktTitleDetailsState();
+}
+
+class _TraktTitleDetailsState extends ConsumerState<_TraktTitleDetails> {
+  bool _openingPaxiTitle = false;
+
+  Future<void> _openPaxiTitle() async {
+    if (_openingPaxiTitle) return;
+    if (widget.title.isShow) {
+      _showMessage('PAXI episode playback is not available for this catalogue item yet.');
+      return;
+    }
+
+    final client = ref.read(supabaseClientProvider);
+    if (client == null) {
+      _showMessage('Connect and sign in to your PAXI account to check availability.');
+      return;
+    }
+
+    setState(() => _openingPaxiTitle = true);
+    try {
+      final matches = await MovieRepository(client).searchPublished(
+        widget.title.title,
+        limit: 30,
+      );
+      final normalizedTitle = widget.title.title.trim().toLowerCase();
+      final exactMatches = matches.where((movie) {
+        final titleMatches = movie.title.trim().toLowerCase() == normalizedTitle;
+        final yearMatches = widget.title.year == null ||
+            movie.year == widget.title.year;
+        return titleMatches && yearMatches;
+      }).toList(growable: false);
+
+      if (!mounted) return;
+      if (exactMatches.isEmpty) {
+        _showMessage(
+          'This title is in the Trakt discovery catalogue but is not yet published in PAXI with a matching year. Preview and download are unavailable until an authorised PAXI asset is published.',
+        );
+        return;
+      }
+      if (exactMatches.length > 1) {
+        _showMessage(
+          'More than one PAXI title matches this listing. Open the PAXI catalogue to choose the correct edition.',
+        );
+        return;
+      }
+
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => MovieDetailsPage(movie: exactMatches.single),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        _showMessage(
+          'Could not check PAXI availability: ${error.toString().replaceFirst('Exception: ', '')}',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingPaxiTitle = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final title = widget.title;
     final details = <String>[
       if (title.year != null) '${title.year}',
       if (title.runtimeMinutes != null) '${title.runtimeMinutes} min',
@@ -207,11 +282,30 @@ class _TraktTitleDetails extends StatelessWidget {
             ),
             const SizedBox(height: 5),
             const Text(
-              'This title is shown for discovery. Watch Now and downloads are available only when the title has been published in the PAXI library.',
+              'Trakt supplies discovery metadata, not a playable movie file. PAXI checks its own published catalogue and verifies your access before showing playback or download options.',
               style: TextStyle(
                 color: PaxiColors.textSecondary,
                 fontSize: 12,
                 height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _openingPaxiTitle ? null : _openPaxiTitle,
+                icon: _openingPaxiTitle
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.play_circle_outline_rounded),
+                label: Text(
+                  _openingPaxiTitle
+                      ? 'Checking PAXI availability…'
+                      : 'Find on PAXI · Watch / Preview / Download',
+                ),
               ),
             ),
           ],
