@@ -1,7 +1,6 @@
 import { createAdminClient } from "../_shared/admin.ts";
 import { json, optionsResponse } from "../_shared/http.ts";
 import {
-  extractResponsesOutputText,
   sha256Hex,
   validateLicenceDocument,
   validateStructuredReview,
