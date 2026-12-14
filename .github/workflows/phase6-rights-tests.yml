@@ -7,10 +7,13 @@ on:
     paths:
       - "supabase/functions/_shared/rights.ts"
       - "supabase/functions/_shared/rights.test.ts"
+      - "supabase/functions/_shared/ai-rights-review.ts"
+      - "supabase/functions/_shared/ai-rights-review.test.ts"
       - "supabase/functions/authorize-stream/**"
       - "supabase/functions/authorize-download/**"
       - "supabase/functions/authorize-preview/**"
       - "supabase/functions/manage-content-rights/**"
+      - "supabase/functions/ai-review-content-rights/**"
       - ".github/workflows/phase6-rights-tests.yml"
   pull_request:
     branches:
@@ -35,6 +38,9 @@ jobs:
       - name: Test worldwide and territory rules
         run: deno test --config supabase/functions/authorize-stream/deno.json supabase/functions/_shared/rights.test.ts
 
+      - name: Test AI licence document and response validation
+        run: deno test --config supabase/functions/ai-review-content-rights/deno.json supabase/functions/_shared/ai-rights-review.test.ts
+
       - name: Type-check stream authorization
         run: deno check --config supabase/functions/authorize-stream/deno.json supabase/functions/authorize-stream/index.ts
 
@@ -46,3 +52,6 @@ jobs:
 
       - name: Type-check admin rights management
         run: deno check --config supabase/functions/manage-content-rights/deno.json supabase/functions/manage-content-rights/index.ts
+
+      - name: Type-check AI rights review
+        run: deno check --config supabase/functions/ai-review-content-rights/deno.json supabase/functions/ai-review-content-rights/index.ts
