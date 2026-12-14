@@ -6,6 +6,7 @@ import '../../core/theme/paxi_theme.dart';
 import '../../core/widgets/paxi_components.dart';
 import '../auth/data/auth_repository.dart';
 import '../auth/domain/paxi_profile.dart';
+import '../admin/content_rights_page.dart';
 
 class ProfilePage extends ConsumerStatefulWidget {
   const ProfilePage({super.key});
@@ -334,6 +335,22 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                         fontSize: 12,
                       ),
                     ),
+                    if (profile.role == 'admin') ...[
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          final client = ref.read(supabaseClientProvider);
+                          if (client == null) return;
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ContentRightsPage(client: client),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.policy_outlined),
+                        label: const Text('Manage content rights'),
+                      ),
+                    ],
                   ],
                 ),
               );
