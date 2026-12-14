@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 import '../../../core/theme/paxi_theme.dart';
 import '../../../core/widgets/paxi_components.dart';
 import '../data/content_access_repository.dart';
+import '../data/movie_social_repository.dart';
 import '../domain/movie.dart';
 import '../../../app/app_providers.dart';
 
@@ -20,6 +21,273 @@ class MovieDetailsPage extends ConsumerStatefulWidget {
 
 class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
   bool _working = false;
+  bool _socialLoading = true;
+  bool _socialBusy = false;
+  String? _socialError;
+  MovieSocialSummary? _socialSummary;
+  List<MovieSocialComment> _comments = const [];
+  late final TextEditingController _commentController;
+
+  @override
+  void initState() {
+    super.initState();
+    _commentController = TextEditingController();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadSocial();
+    });
+  }
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSocial({bool showLoading = true}) async {
+    if (showLoading && mounted) {
+      setState(() {
+        _socialLoading = true;
+        _socialError = null;
+      });
+    }
+    try {
+      final client = ref.read(supabaseClientProvider);
+      if (client == null || client.auth.currentSession == null) {
+        throw Exception('Sign in to view and join the movie community.');
+      }
+      final repository = MovieSocialRepository(client);
+      final summary = await repository.fetchSummary(widget.movie.id);
+      final comments = await repository.fetchComments(widget.movie.id);
+      if (!mounted) return;
+      setState(() {
+        _socialSummary = summary;
+        _comments = comments;
+        _socialError = null;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => _socialError = error.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _socialLoading = false);
+    }
+  }
+
+  Future<void> _toggleLike() async {
+    if (_socialBusy || _socialSummary == null) return;
+    final client = ref.read(supabaseClientProvider);
+    if (client == null || client.auth.currentSession == null) {
+      _showMessage('Sign in to like this movie.');
+      return;
+    }
+
+    setState(() => _socialBusy = true);
+    try {
+      final summary = await MovieSocialRepository(client).setLiked(
+        widget.movie.id,
+        liked: !_socialSummary!.likedByUser,
+      );
+      if (mounted) setState(() => _socialSummary = summary);
+    } catch (error) {
+      if (mounted) _showMessage(error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _socialBusy = false);
+    }
+  }
+
+  Future<void> _submitComment() async {
+    if (_socialBusy) return;
+    final body = _commentController.text.trim();
+    if (body.isEmpty) {
+      _showMessage('Write a comment before posting.');
+      return;
+    }
+    if (body.length > 1000) {
+      _showMessage('Comments must be 1,000 characters or fewer.');
+      return;
+    }
+
+    final client = ref.read(supabaseClientProvider);
+    if (client == null || client.auth.currentSession == null) {
+      _showMessage('Sign in to comment on this movie.');
+      return;
+    }
+
+    setState(() => _socialBusy = true);
+    try {
+      await MovieSocialRepository(client).addComment(widget.movie.id, body);
+      _commentController.clear();
+      await _loadSocial(showLoading: false);
+      if (mounted) _showMessage('Your comment has been posted.');
+    } catch (error) {
+      if (mounted) _showMessage(error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _socialBusy = false);
+    }
+  }
+
+  Widget _buildCommunitySection() {
+    final summary = _socialSummary;
+    return PaxiSurface(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Community',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              if (summary != null)
+                Text(
+                  '${summary.commentCount} comments',
+                  style: const TextStyle(
+                    color: PaxiColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (_socialLoading && summary == null)
+            const LinearProgressIndicator(color: PaxiColors.gold),
+          if (_socialError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                _socialError!,
+                style: const TextStyle(
+                  color: PaxiColors.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          if (summary != null) ...[
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: _socialBusy ? null : _toggleLike,
+                  icon: Icon(
+                    summary.likedByUser ? Icons.favorite : Icons.favorite_border,
+                    color: summary.likedByUser
+                        ? PaxiColors.gold
+                        : PaxiColors.textSecondary,
+                  ),
+                  label: Text(
+                    summary.likedByUser
+                        ? 'Liked · ${summary.likeCount}'
+                        : 'Like · ${summary.likeCount}',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _commentController,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 1000,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                hintText: 'Share your thoughts about this movie…',
+                border: OutlineInputBorder(),
+                alignLabelWithHint: true,
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                onPressed: _socialBusy ? null : _submitComment,
+                icon: _socialBusy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send_rounded, size: 17),
+                label: const Text('Post comment'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_comments.isEmpty)
+              const Text(
+                'No comments yet. Be the first to start the conversation.',
+                style: TextStyle(
+                  color: PaxiColors.textSecondary,
+                  fontSize: 12,
+                ),
+              )
+            else
+              for (final comment in _comments)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        radius: 18,
+                        backgroundImage: comment.avatarUrl == null
+                            ? null
+                            : NetworkImage(comment.avatarUrl!),
+                        child: comment.avatarUrl == null
+                            ? Text(
+                                comment.displayName.isNotEmpty
+                                    ? comment.displayName[0].toUpperCase()
+                                    : 'P',
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              comment.displayName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              comment.body,
+                              style: const TextStyle(
+                                color: PaxiColors.textSecondary,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              _commentDateLabel(comment.createdAt),
+                              style: const TextStyle(
+                                color: PaxiColors.textTertiary,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _commentDateLabel(DateTime dateTime) {
+    final date = dateTime.toLocal();
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    return '$day/$month/${date.year}';
+  }
 
   Future<void> _watch({bool preview = false}) async {
     if (_working) return;
@@ -153,6 +421,8 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
               style: TextStyle(color: PaxiColors.textSecondary, fontSize: 11, height: 1.45),
             )),
           ])),
+          const SizedBox(height: 20),
+          _buildCommunitySection(),
         ],
       ),
     );
