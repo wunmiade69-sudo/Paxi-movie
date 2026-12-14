@@ -165,10 +165,7 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
               ),
             ),
           if (summary != null) ...[
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            Row(
               children: [
                 FilledButton.tonalIcon(
                   onPressed: _socialBusy ? null : _toggleLike,
@@ -187,31 +184,39 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
               ],
             ),
             const SizedBox(height: 14),
-            TextField(
-              controller: _commentController,
-              minLines: 2,
-              maxLines: 4,
-              maxLength: 1000,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                hintText: 'Share your thoughts about this movie…',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                onPressed: _socialBusy ? null : _submitComment,
-                icon: _socialBusy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.send_rounded, size: 17),
-                label: const Text('Post comment'),
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _commentController,
+                    minLines: 2,
+                    maxLines: 4,
+                    maxLength: 1000,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      hintText: 'Share your thoughts about this movie…',
+                      border: OutlineInputBorder(),
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 26),
+                  child: IconButton.filled(
+                    tooltip: 'Post comment',
+                    onPressed: _socialBusy ? null : _submitComment,
+                    icon: _socialBusy
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
             if (_comments.isEmpty)
