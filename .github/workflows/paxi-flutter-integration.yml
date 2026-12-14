@@ -3,8 +3,9 @@ name: PAXI Flutter and Trakt integration
 on:
   push:
     branches:
-      - flutter-migration/phase5-catalogue
       - development
+      - 'flutter-migration/**'
+      - 'feature/**'
     paths:
       - "paxi_flutter/**"
       - ".github/workflows/paxi-flutter-integration.yml"
