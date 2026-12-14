@@ -81,7 +81,7 @@ POST to `/functions/v1/ai-review-content-rights` with the signed-in admin access
 }
 ```
 
-Accepted documents: PDF, DOCX, DOC and UTF-8 TXT. Maximum file size is 8 MB. The function validates the MIME type, extension and file signature before sending the document for analysis. The document is sent as a file input to the OpenAI Responses API; PDF inputs use high visual detail so the model can inspect page images and small print.
+Accepted documents: PDF, DOCX, DOC and UTF-8 TXT. Maximum file size is 8 MB. The function validates the MIME type, extension and file signature before sending the document for analysis. The document is sent as a file input to the Google Gemini Interactions API; PDF inputs use high visual detail so the model can inspect page images and small print.
 
 ### What the AI checks
 
@@ -104,11 +104,11 @@ The result is written to `admin_audit_logs` with the requesting admin, model, pr
 
 ### AI configuration
 
-Set `OPENAI_API_KEY` as a Supabase Edge Function secret. Do not place it in Flutter, React Native, a browser bundle, GitHub source, or a request body. The optional `PAXI_AI_REVIEW_MODEL` secret selects another supported model; the default is `gpt-6.2-sol`.
+Set `GEMINI_API_KEY` as a Supabase Edge Function secret. Do not place it in Flutter, React Native, a browser bundle, GitHub source, or a request body. The optional `PAXI_GEMINI_MODEL` secret selects another Gemini model available to your API key; the default is `gemini-4-hydrogen`.
 
-The request uses the Responses API with `store: false` and strict structured output. The provider still processes the uploaded agreement, so only submit documents that PAXI is permitted to share with the configured AI provider. Do not treat `store: false` as a guarantee of zero provider-side retention.
+The request uses Gemini's Interactions API with JSON-schema structured output. Gemini processes the uploaded agreement, so only submit documents that PAXI is permitted to share with Google under your applicable account and data terms. Do not assume that an API request is equivalent to zero provider-side retention.
 
-After the Edge Function is deployed, adding or changing its secrets does not require another function deployment. See the Supabase Edge Function secrets guide: https://supabase.com/docs/guides/functions/secrets.
+After the Edge Function is deployed, adding or changing its secrets does not require another function deployment. The Gemini key can be created or managed at https://aistudio.google.com/apikey. See Google's key guidance at https://ai.google.dev/gemini-api/docs/api-key and Supabase's Edge Function secrets guide at https://supabase.com/docs/guides/functions/secrets.
 
 ## Product rules
 
