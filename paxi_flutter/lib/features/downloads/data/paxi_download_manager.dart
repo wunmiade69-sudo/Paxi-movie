@@ -50,7 +50,7 @@ class PaxiDownloadEntry {
 
   String get statusLabel {
     if (completionPending) return 'Saved · confirming with PAXI';
-    if (failurePending) return 'Canceled · confirmation pending';
+    if (failurePending) return 'Interrupted · confirming with PAXI';
     return switch (status) {
       TaskStatus.enqueued => 'Waiting to download',
       TaskStatus.running => 'Downloading',
@@ -250,6 +250,18 @@ class PaxiDownloadManager {
       );
     }
 
+    if (status == TaskStatus.failed || status == TaskStatus.notFound) {
+      await _finalizeFailure(
+        transfer,
+        reason: 'Download interrupted before completion; retry requested.',
+      );
+      if (!_failureReceipts.contains(taskId)) {
+        throw DownloadServiceException(
+          _errors[taskId] ?? 'PAXI could not confirm the interrupted download. Try again.',
+        );
+      }
+    }
+
     final metadata = _metadataFor(transfer);
     final requestId = metadata['requestId'];
     final movieId = metadata['movieId'];
@@ -349,10 +361,14 @@ class PaxiDownloadManager {
     final status = transfer.statusNotifier.value;
     if (status == TaskStatus.complete) {
       await _finalizeCompletion(transfer);
-    } else if (status == TaskStatus.canceled) {
+    } else if (status == TaskStatus.canceled ||
+        status == TaskStatus.failed ||
+        status == TaskStatus.notFound) {
       await _finalizeFailure(
         transfer,
-        reason: 'Download canceled by the user.',
+        reason: status == TaskStatus.canceled
+            ? 'Download canceled by the user.'
+            : 'Download interrupted before completion.',
       );
     }
   }
@@ -593,7 +609,9 @@ class PaxiDownloadManager {
               status == TaskStatus.complete &&
               !_completedReceipts.contains(taskId),
           failurePending:
-              status == TaskStatus.canceled &&
+              (status == TaskStatus.canceled ||
+                  status == TaskStatus.failed ||
+                  status == TaskStatus.notFound) &&
               !_failureReceipts.contains(taskId),
         ),
       );
