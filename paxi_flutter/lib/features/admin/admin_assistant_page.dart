@@ -45,9 +45,11 @@ class _AdminAssistantPageState extends State<AdminAssistantPage> {
     _scrollToLatest();
 
     try {
-      final history = _messages
-          .skip(_messages.length > 12 ? _messages.length - 12 : 0)
+      final previousMessages = _messages
           .take(_messages.length - 1)
+          .toList(growable: false);
+      final history = previousMessages
+          .skip(previousMessages.length > 10 ? previousMessages.length - 10 : 0)
           .map(
             (item) => <String, String>{
               'role': item.fromAssistant ? 'assistant' : 'user',

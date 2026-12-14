@@ -41,7 +41,11 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
       if (mounted) {
         setState(() => error = e.toString().replaceFirst('Exception: ', ''));
       }
-    } finally { if (mounted) setState(() => loading = false); }
+    } finally {
+      if (mounted) {
+        setState(() => loading = false);
+      }
+    }
   }
 
   Future<void> openDraft([Map<String, dynamic>? row]) async {
@@ -83,7 +87,12 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()), backgroundColor: Colors.red));
       }
-    } finally { note.dispose(); if (mounted) setState(() => busy = false); }
+    } finally {
+      note.dispose();
+      if (mounted) {
+        setState(() => busy = false);
+      }
+    }
   }
 
   @override
@@ -213,7 +222,11 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
     } catch (e) { if (mounted) {
         setState(() => error = e.toString());
       } }
-    finally { if (mounted) setState(() => loading = false); }
+    finally {
+      if (mounted) {
+        setState(() => loading = false);
+      }
+    }
   }
 
   Future<void> pickDate(bool expiry) async {
@@ -262,7 +275,11 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
       if (mounted) {
         setState(() => error = e.toString().replaceFirst('Exception: ', ''));
       }
-    } finally { if (mounted) setState(() => saving = false); }
+    } finally {
+      if (mounted) {
+        setState(() => saving = false);
+      }
+    }
   }
 
   @override

@@ -34,7 +34,9 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
     super.initState();
     _commentController = TextEditingController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _loadSocial();
+      if (mounted) {
+        _loadSocial();
+      }
     });
   }
 
@@ -98,7 +100,9 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
         _showMessage(error.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
-      if (mounted) setState(() => _likeBusy = false);
+      if (mounted) {
+        setState(() => _likeBusy = false);
+      }
     }
   }
 
