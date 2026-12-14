@@ -420,6 +420,7 @@ class _PaxiMoviePosterCard extends ConsumerWidget {
             ),
         ],
       ),
+      ),
     );
   }
 
