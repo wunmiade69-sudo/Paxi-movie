@@ -20,6 +20,7 @@ void main() {
         'backdrop_url': null,
         'download_price_kobo': 0,
         'download_currency': 'NGN',
+        'preview_asset_id': 'preview-asset-1',
       });
 
       expect(movie.id, 'movie-1');
@@ -29,6 +30,7 @@ void main() {
       expect(movie.isFeatured, isTrue);
       expect(movie.posterUrl, 'https://cdn.example.com/poster.jpg');
       expect(movie.accessLabel, 'Free');
+      expect(movie.previewAssetId, 'preview-asset-1');
     });
 
     test('marks premium and paid-download movies as Premium', () {
