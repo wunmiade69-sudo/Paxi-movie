@@ -4,7 +4,6 @@ import 'package:video_player/video_player.dart';
 
 import '../../../core/theme/paxi_theme.dart';
 import '../../../core/widgets/paxi_components.dart';
-import '../../downloads/data/paxi_download_manager.dart';
 import '../data/content_access_repository.dart';
 import '../domain/movie.dart';
 import '../../../app/app_providers.dart';
