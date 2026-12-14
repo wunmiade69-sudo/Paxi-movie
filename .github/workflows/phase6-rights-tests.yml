@@ -13,7 +13,7 @@ on:
       - ".github/workflows/phase6-rights-tests.yml"
   pull_request:
     branches:
-      - flutter-migration/phase6-worldwide-rights
+      - main
 
 permissions:
   contents: read
