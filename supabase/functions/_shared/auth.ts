@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 function getUserClaims(request: Request): Record<string, unknown> | null {
   const authorization = request.headers.get("Authorization");
   const match = authorization?.match(/^Bearer\s+([^\s]+)$/i);
@@ -18,8 +20,6 @@ export function getUserEmail(request: Request): string | null {
   const email = getUserClaims(request)?.email;
   return typeof email === "string" && email.length > 0 ? email : null;
 }
-
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
  * Validate the bearer token with Supabase Auth. Decoding JWT claims alone is
