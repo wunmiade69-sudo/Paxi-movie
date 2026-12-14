@@ -1,0 +1,44 @@
+name: PAXI Phase 6 rights checks
+
+on:
+  push:
+    branches:
+      - flutter-migration/phase6-worldwide-rights
+    paths:
+      - "supabase/functions/_shared/rights.ts"
+      - "supabase/functions/_shared/rights.test.ts"
+      - "supabase/functions/authorize-stream/**"
+      - "supabase/functions/authorize-download/**"
+      - "supabase/functions/authorize-preview/**"
+      - ".github/workflows/phase6-rights-tests.yml"
+  pull_request:
+    branches:
+      - flutter-migration/phase6-worldwide-rights
+
+permissions:
+  contents: read
+
+jobs:
+  rights-tests:
+    name: Rights rules and Edge Function type checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Test worldwide and territory rules
+        run: deno test --config supabase/functions/authorize-stream/deno.json supabase/functions/_shared/rights.test.ts
+
+      - name: Type-check stream authorization
+        run: deno check --config supabase/functions/authorize-stream/deno.json supabase/functions/authorize-stream/index.ts
+
+      - name: Type-check download authorization
+        run: deno check --config supabase/functions/authorize-download/deno.json supabase/functions/authorize-download/index.ts
+
+      - name: Type-check preview authorization
+        run: deno check --config supabase/functions/authorize-preview/deno.json supabase/functions/authorize-preview/index.ts
