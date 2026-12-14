@@ -1,4 +1,4 @@
-import { getUserId } from "../_shared/auth.ts";
+import { getVerifiedUserId } from "../_shared/auth.ts";
 import { createAdminClient } from "../_shared/admin.ts";
 import { json, optionsResponse } from "../_shared/http.ts";
 import { checkContentRights, limitSignedUrlLifetimeSeconds } from "../_shared/rights.ts";
@@ -174,11 +174,11 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return optionsResponse();
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  const userId = getUserId(request);
-  if (!userId) return json({ error: "Authentication is required" }, 401);
-
   const db = createAdminClient();
   if (!db) return json({ error: "Download authorization is not configured" }, 503);
+
+  const userId = await getVerifiedUserId(request, db);
+  if (!userId) return json({ error: "A valid authenticated session is required" }, 401);
 
   let body: unknown;
   try {
