@@ -166,6 +166,8 @@ async function refreshAuthorizedDownload(
   return json({
     requestId: requestRow.id,
     url: signedUrl,
+    acceptRanges: "bytes",
+    resumeSupported: true,
     expiresAt: refreshedAuthorizationExpiry,
     urlExpiresAt: new Date(now.getTime() + expiresInSeconds * 1000).toISOString(),
     contentType: asset.mime_type,
@@ -267,6 +269,8 @@ Deno.serve(async (request) => {
   return json({
     requestId: decision.requestId,
     url: signedUrl,
+    acceptRanges: "bytes",
+    resumeSupported: true,
     expiresAt: decision.expiresAt ?? new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     urlExpiresAt: new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     contentType: decision.contentType,
