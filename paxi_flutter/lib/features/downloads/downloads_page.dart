@@ -216,7 +216,7 @@ class _DownloadCard extends ConsumerWidget {
                     () => manager.retryCompletion(item.taskId),
                   ),
                   icon: const Icon(Icons.sync_rounded, size: 17),
-                  label: const Text('Confirm cancellation'),
+                  label: const Text('Confirm interruption'),
                 ),
               if (item.isComplete && !item.completionPending)
                 FilledButton.icon(
