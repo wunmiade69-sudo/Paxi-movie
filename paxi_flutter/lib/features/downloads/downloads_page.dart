@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/app_providers.dart';
 import '../../core/theme/paxi_theme.dart';
 import '../../core/widgets/paxi_components.dart';
+import '../catalogue/presentation/movie_details_page.dart';
 import 'data/paxi_download_manager.dart';
 
 class DownloadsPage extends ConsumerWidget {
@@ -217,11 +218,42 @@ class _DownloadCard extends ConsumerWidget {
                   icon: const Icon(Icons.sync_rounded, size: 17),
                   label: const Text('Confirm cancellation'),
                 ),
+              if (item.isComplete && !item.completionPending)
+                FilledButton.icon(
+                  onPressed: () => _playOffline(context, manager),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                  label: const Text('Play offline'),
+                ),
             ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _playOffline(
+    BuildContext context,
+    PaxiDownloadManager manager,
+  ) async {
+    try {
+      final file = await manager.getCompletedFile(item.taskId);
+      if (!context.mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PaxiVideoPlayerPage(
+            localFile: file,
+            title: item.title,
+            isPreview: false,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    }
   }
 
   Future<void> _runAction(
