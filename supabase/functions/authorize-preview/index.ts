@@ -1,4 +1,4 @@
-import { getUserId } from "../_shared/auth.ts";
+import { getVerifiedUserId } from "../_shared/auth.ts";
 import { createAdminClient } from "../_shared/admin.ts";
 import { json, optionsResponse } from "../_shared/http.ts";
 import { checkContentRights, limitSignedUrlLifetimeSeconds } from "../_shared/rights.ts";
@@ -18,8 +18,11 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return optionsResponse();
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  const userId = getUserId(request);
-  if (!userId) return json({ error: "Sign in to watch this preview" }, 401);
+  const adminClient = createAdminClient();
+  if (!adminClient) return json({ error: "Preview authorization is not configured" }, 503);
+
+  const userId = await getVerifiedUserId(request, adminClient);
+  if (!userId) return json({ error: "A valid authenticated session is required to watch this preview" }, 401);
 
   let body: unknown;
   try {
@@ -31,9 +34,6 @@ Deno.serve(async (request) => {
   if (!isPreviewRequest(body)) {
     return json({ error: "Request exactly one movie or episode preview" }, 400);
   }
-
-  const adminClient = createAdminClient();
-  if (!adminClient) return json({ error: "Preview authorization is not configured" }, 503);
 
   const { data: asset, error: assetError } = await adminClient.from("media_assets")
     .select("id, media_type, storage_provider, storage_key, mime_type, size_bytes, status, is_private")
