@@ -20,7 +20,14 @@ function corsJson(body: unknown, status = 200): Response {
   return json(body, status);
 }
 
-async function requireAdmin(request: Request) {
+type AdminContext = {
+  db: NonNullable<ReturnType<typeof createAdminClient>>;
+  user: { id: string };
+  profile: { id: string; role: string };
+};
+type AdminResult = AdminContext | { error: Response };
+
+async function requireAdmin(request: Request): Promise<AdminResult> {
   const authorization = request.headers.get("Authorization") ?? "";
   const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
   if (!match) {
@@ -166,22 +173,7 @@ const REVIEW_INSTRUCTIONS = [
 
 async function loadRightsContext(db: NonNullable<ReturnType<typeof createAdminClient>>, recordId: string) {
   const { data: record, error } = await db.from("content_rights")
-    .select([
-      "id",
-      "content_type",
-      "movie_id",
-      "series_id",
-      "episode_id",
-      "rights_holder",
-      "licensor_name",
-      "licence_reference",
-      "territory_mode",
-      "licence_starts_at",
-      "licence_expires_at",
-      "status",
-      "content_rights_permissions(permission_type,is_granted,conditions)",
-      "content_rights_territories(country_code)",
-    ].join(","))
+    .select("id,content_type,movie_id,series_id,episode_id,rights_holder,licensor_name,licence_reference,territory_mode,licence_starts_at,licence_expires_at,status,content_rights_permissions(permission_type,is_granted,conditions),content_rights_territories(country_code)")
     .eq("id", recordId)
     .maybeSingle();
 
