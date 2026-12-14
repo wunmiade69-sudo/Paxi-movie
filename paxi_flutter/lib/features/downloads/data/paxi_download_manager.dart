@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:background_downloader/background_downloader.dart';
 
@@ -354,6 +355,52 @@ class PaxiDownloadManager {
         reason: 'Download canceled by the user.',
       );
     }
+  }
+
+  /// Returns a verified, app-private movie file for offline playback.
+  /// The file is only exposed to the account that created the download, and
+  /// only after the server has acknowledged the completion receipt.
+  Future<File> getCompletedFile(String taskId) async {
+    _ensureReady();
+    final transfer = _transfers[taskId];
+    if (transfer == null || transfer.statusNotifier.value != TaskStatus.complete) {
+      throw const DownloadServiceException(
+        'This movie has not finished downloading yet.',
+      );
+    }
+
+    final metadata = _metadataFor(transfer);
+    final ownerUserId = metadata['ownerUserId'];
+    if (ownerUserId is! String || ownerUserId != _requireRepository().currentUserId) {
+      throw const DownloadServiceException(
+        'Sign in to the PAXI account that downloaded this movie.',
+      );
+    }
+
+    if (!_completedReceipts.contains(taskId)) {
+      await _finalizeCompletion(transfer);
+    }
+    if (!_completedReceipts.contains(taskId)) {
+      throw DownloadServiceException(
+        _errors[taskId] ?? 'PAXI could not confirm this saved download yet.',
+      );
+    }
+
+    final file = await transfer.file;
+    if (!await file.exists()) {
+      throw const DownloadServiceException(
+        'The saved movie file is missing from this device. Download it again.',
+      );
+    }
+    final actualLength = await file.length();
+    final expectedLength = _asInt(metadata['contentLength']);
+    if (actualLength <= 0 ||
+        (expectedLength != null && expectedLength > 0 && actualLength != expectedLength)) {
+      throw const DownloadServiceException(
+        'The saved movie file failed its integrity check. Download it again.',
+      );
+    }
+    return file;
   }
 
   void _attach(Transfer transfer) {
