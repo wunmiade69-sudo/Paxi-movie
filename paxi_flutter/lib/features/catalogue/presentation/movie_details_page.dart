@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
@@ -158,8 +160,17 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
 }
 
 class PaxiVideoPlayerPage extends StatefulWidget {
-  const PaxiVideoPlayerPage({required this.media, required this.isPreview, super.key});
-  final AuthorizedMedia media;
+  const PaxiVideoPlayerPage({
+    this.media,
+    this.localFile,
+    this.title,
+    required this.isPreview,
+    super.key,
+  }) : assert(media != null || localFile != null);
+
+  final AuthorizedMedia? media;
+  final File? localFile;
+  final String? title;
   final bool isPreview;
 
   @override
@@ -174,12 +185,18 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.networkUrl(Uri.parse(widget.media.url));
+    _controller = widget.localFile != null
+        ? VideoPlayerController.file(widget.localFile!)
+        : VideoPlayerController.networkUrl(Uri.parse(widget.media!.url));
     _initialization = _controller.initialize().then((_) {
       if (mounted) setState(() {});
       return _controller.play();
     }).catchError((Object error) {
-      if (mounted) setState(() => _error = 'This video could not be played. Check your connection and try again.');
+      if (mounted) {
+        setState(() => _error = widget.localFile != null
+            ? 'This saved video could not be opened. The file may be damaged.'
+            : 'This video could not be played. Check your connection and try again.');
+      }
     });
   }
 
@@ -189,10 +206,14 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     super.dispose();
   }
 
+  String get _pageTitle => widget.isPreview
+      ? 'Preview'
+      : widget.media?.title ?? widget.title ?? 'Offline playback';
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.isPreview ? 'Preview' : widget.media.title)),
+      appBar: AppBar(title: Text(_pageTitle)),
       backgroundColor: Colors.black,
       body: Center(
         child: _error != null
@@ -221,7 +242,15 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                           const Icon(Icons.play_circle_fill_rounded, size: 64, color: Colors.white),
                         Positioned(
                           left: 12, right: 12, bottom: 10,
-                          child: VideoProgressIndicator(_controller, allowScrubbing: true),
+                          child: VideoProgressIndicator(
+                            _controller,
+                            allowScrubbing: true,
+                            colors: const VideoProgressColors(
+                              playedColor: PaxiColors.gold,
+                              bufferedColor: Colors.white54,
+                              backgroundColor: Colors.white24,
+                            ),
+                          ),
                         ),
                       ]),
                     ),
