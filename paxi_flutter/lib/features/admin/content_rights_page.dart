@@ -271,7 +271,9 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
         'permissions': {for (final p in permissions.keys) p: {'granted': permissions[p], 'conditions': conditions[p]!.text.trim()}},
       });
       final data = response.data;
-      if (data is Map && data['error'] is String) throw Exception(data['error']);
+      if (data is Map && data['error'] is String) {
+        throw Exception(data['error']);
+      }
       if (mounted) {
         Navigator.pop(context, true);
       }
