@@ -95,7 +95,7 @@ class ContentAccessRepository {
       int? statusCode;
       try {
         final rawDetails = exception.details;
-        if (rawDetails is Map) details = Map<String, dynamic>.from(rawDetails);
+        details = _payload(rawDetails);
         final rawStatus = exception.status;
         if (rawStatus is int) statusCode = rawStatus;
       } catch (_) {}
