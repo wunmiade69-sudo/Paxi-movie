@@ -37,6 +37,42 @@ Deno.serve(async (request) => {
     ? record.failureReason.trim().slice(0, 500)
     : null;
 
+  // Bind completion to a download session owned by the authenticated profile.
+  const { data: profile, error: profileError } = await db.from("profiles")
+    .select("id").eq("user_id", userId).maybeSingle();
+  if (profileError || !profile?.id) {
+    return json({ error: "Your PAXI profile could not be verified" }, 403);
+  }
+
+  const { data: session, error: sessionError } = await db.from("download_requests")
+    .select("id,media_asset_id,status")
+    .eq("id", requestId).eq("profile_id", profile.id).maybeSingle();
+  if (sessionError) return json({ error: "Download session could not be checked" }, 503);
+  if (!session) return json({ error: "Download session was not found" }, 404);
+
+  if (status === "completed" && session.status !== "completed") {
+    const bytesReceived = record?.bytesReceived;
+    if (!Number.isSafeInteger(bytesReceived) || Number(bytesReceived) < 1) {
+      return json({
+        error: "A completed download must report the number of bytes saved on this device",
+        code: "DOWNLOAD_SIZE_REQUIRED",
+      }, 400);
+    }
+
+    const { data: asset, error: assetError } = await db.from("media_assets")
+      .select("size_bytes,status").eq("id", session.media_asset_id).maybeSingle();
+    if (assetError) return json({ error: "Movie file size could not be verified" }, 503);
+    if (!asset || asset.status !== "ready" || !Number.isSafeInteger(asset.size_bytes) ||
+      Number(bytesReceived) !== Number(asset.size_bytes)) {
+      return json({
+        error: "The saved file is incomplete or its size does not match the movie",
+        code: "DOWNLOAD_SIZE_MISMATCH",
+        expectedBytes: asset?.size_bytes ?? null,
+        receivedBytes: bytesReceived,
+      }, 409);
+    }
+  }
+
   const { data, error } = await db.rpc("finalize_movie_download", {
     p_user_id: userId,
     p_request_id: requestId,
