@@ -16,6 +16,7 @@ on:
       - "supabase/functions/authorize-preview/**"
       - "supabase/functions/manage-content-rights/**"
       - "supabase/functions/ai-review-content-rights/**"
+      - "paxi_flutter/**"
       - ".github/workflows/phase6-rights-tests.yml"
   pull_request:
     branches:
@@ -60,3 +61,27 @@ jobs:
 
       - name: Type-check AI rights review
         run: deno check --config supabase/functions/ai-review-content-rights/deno.json supabase/functions/ai-review-content-rights/index.ts
+
+  flutter-check:
+    name: Flutter analysis and tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install dependencies
+        working-directory: paxi_flutter
+        run: flutter pub get
+
+      - name: Analyze Flutter app
+        working-directory: paxi_flutter
+        run: flutter analyze --no-pub
+
+      - name: Run Flutter tests
+        working-directory: paxi_flutter
+        run: flutter test --no-pub
