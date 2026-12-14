@@ -31,7 +31,14 @@ function corsJson(body: unknown, status = 200) {
   return json(body, status);
 }
 
-async function requireAdmin(request: Request) {
+type AdminContext = {
+  db: NonNullable<ReturnType<typeof createAdminClient>>;
+  user: { id: string };
+  profile: { id: string; role: string };
+};
+type AdminResult = AdminContext | { error: Response };
+
+async function requireAdmin(request: Request): Promise<AdminResult> {
   const authorization = request.headers.get("Authorization") ?? "";
   const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
   if (!match) return { error: corsJson({ error: "Sign in to continue." }, 401) };
@@ -245,6 +252,7 @@ async function reviewRights(db: NonNullable<ReturnType<typeof createAdminClient>
     for (const type of PERMISSION_TYPES) {
       if (!byType.has(type)) throw new Error("All four permissions must be explicitly recorded before approval.");
       const permission = byType.get(type);
+      if (!permission) throw new Error("All four permissions must be explicitly recorded before approval.");
       if (permission.is_granted && permission.conditions) {
         throw new Error(`The ${type} permission has conditions. These must be resolved before approval.`);
       }
@@ -257,10 +265,17 @@ async function reviewRights(db: NonNullable<ReturnType<typeof createAdminClient>
       throw new Error("An allowlist must contain at least one country.");
     }
 
-    const field = contentKey(record.content_type as ContentType);
-    const { data: existing, error: overlapError } = await db.from("content_rights")
-      .select("id,licence_starts_at,licence_expires_at")
-      .eq(field, record[field]).eq("status", "approved").neq("id", id);
+    const contentId = record.movie_id ?? record.series_id ?? record.episode_id;
+    if (!contentId) throw new Error("The rights record is missing its catalogue title.");
+    const overlapQuery = db.from("content_rights")
+      .select("id,licence_starts_at,licence_expires_at");
+    const titleQuery = record.content_type === "movie"
+      ? overlapQuery.eq("movie_id", contentId)
+      : record.content_type === "series"
+      ? overlapQuery.eq("series_id", contentId)
+      : overlapQuery.eq("episode_id", contentId);
+    const { data: existing, error: overlapError } = await titleQuery
+      .eq("status", "approved").neq("id", id);
     if (overlapError) throw new Error("Existing approved licences could not be checked.");
     const currentStart = Date.parse(record.licence_starts_at);
     const currentEnd = record.licence_expires_at ? Date.parse(record.licence_expires_at) : Number.POSITIVE_INFINITY;
