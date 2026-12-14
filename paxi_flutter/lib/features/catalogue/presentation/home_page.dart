@@ -8,6 +8,7 @@ import '../../../core/theme/paxi_theme.dart';
 import '../../../core/widgets/paxi_components.dart';
 import '../data/catalogue_providers.dart';
 import '../domain/movie.dart';
+import 'movie_details_page.dart';
 import '../domain/trakt_title.dart';
 import 'trakt_attribution.dart';
 import 'trakt_title_card.dart';
@@ -340,7 +341,12 @@ class _PaxiMoviePosterCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return SizedBox(
       width: 142,
-      child: Column(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => MovieDetailsPage(movie: movie)),
+        ),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
