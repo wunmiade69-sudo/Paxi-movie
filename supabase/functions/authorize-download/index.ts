@@ -64,10 +64,9 @@ async function refreshAuthorizedDownload(
     .eq("id", requestId).eq("profile_id", profile.id).eq("status", "authorized").maybeSingle();
   if (requestError) return json({ error: "Your download session could not be checked" }, 503);
 
-  const authorizationExpiry = Date.parse(String(requestRow?.authorization_expires_at ?? ""));
-  if (!requestRow || !Number.isFinite(authorizationExpiry) || authorizationExpiry <= now.getTime()) {
+  if (!requestRow) {
     return json({
-      error: "This download session has expired. Start the download again to get a fresh session.",
+      error: "This download session is no longer available. Start the download again.",
       code: "DOWNLOAD_AUTH_EXPIRED",
       serverNow: now.toISOString(),
     }, 409);
@@ -133,12 +132,20 @@ async function refreshAuthorizedDownload(
     return json({ error: "The download access type could not be verified" }, 403);
   }
 
-  const authorizationSeconds = Math.max(
-    1,
-    Math.min(21_600, Math.floor((authorizationExpiry - now.getTime()) / 1000)),
-  );
+  // A paused transfer may outlive its previous signed URL. Revalidate the
+  // user's current entitlement above, then renew the same authorized session
+  // for another six hours so the client can resume with an HTTP Range request.
+  const refreshedAuthorizationExpiry = new Date(now.getTime() + 21_600_000).toISOString();
+  const { data: refreshedRequest, error: refreshError } = await db.from("download_requests")
+    .update({ authorization_expires_at: refreshedAuthorizationExpiry })
+    .eq("id", requestRow.id).eq("profile_id", profile.id).eq("status", "authorized")
+    .select("id").maybeSingle();
+  if (refreshError || !refreshedRequest?.id) {
+    return json({ error: "The download session could not be renewed. Please try again." }, 409);
+  }
+
   const expiresInSeconds = limitSignedUrlLifetimeSeconds(
-    authorizationSeconds,
+    21_600,
     rights.validUntil,
     now.getTime(),
   );
@@ -159,7 +166,7 @@ async function refreshAuthorizedDownload(
   return json({
     requestId: requestRow.id,
     url: signedUrl,
-    expiresAt: requestRow.authorization_expires_at,
+    expiresAt: refreshedAuthorizationExpiry,
     urlExpiresAt: new Date(now.getTime() + expiresInSeconds * 1000).toISOString(),
     contentType: asset.mime_type,
     contentLength: asset.size_bytes ?? undefined,
