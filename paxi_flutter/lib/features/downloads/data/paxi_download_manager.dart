@@ -446,6 +446,7 @@ class PaxiDownloadManager {
         requestId: requestId,
         ownerUserId: ownerUserId,
         completed: true,
+        bytesReceived: actualLength,
       );
       _completedReceipts.add(taskId);
       _errors.remove(taskId);
