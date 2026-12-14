@@ -23,7 +23,10 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
   }
 
   @override
-  void initState() { super.initState(); load(); }
+  void initState() {
+    super.initState();
+    load();
+  }
 
   Future<void> load() async {
     setState(() { loading = true; error = null; });
@@ -33,7 +36,9 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
         records = rows is List ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
       });
     } catch (e) {
-      if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) {
+        setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+      }
     } finally { if (mounted) setState(() => loading = false); }
   }
 
@@ -55,7 +60,10 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirm')),
         ],
       ));
-      if (yes != true) { note.dispose(); return; }
+      if (yes != true) {
+        note.dispose();
+        return;
+      }
     }
     setState(() => busy = true);
     try {
@@ -110,11 +118,11 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
                   Expanded(child: Text((r['content_title'] ?? 'Untitled').toString(), style: Theme.of(context).textTheme.titleMedium)),
                   Chip(label: Text(status.replaceAll('_', ' '))),
                 ]),
-                Text((r['content_type'] ?? '').toString() + ' · ' + (r['rights_holder'] ?? '').toString()),
-                Text('Reference: ' + (r['licence_reference'] ?? '').toString()),
-                Text('Territory: ' + (r['territory_mode'] ?? '').toString() + (countries.isEmpty ? '' : ' (' + countries + ')')),
-                Text('Permissions: ' + permissions),
-                if (r['review_notes'] != null) Text('Review note: ' + r['review_notes'].toString()),
+                Text('${r['content_type'] ?? ''} · ${r['rights_holder'] ?? ''}'),
+                Text('Reference: ${r['licence_reference'] ?? ''}'),
+                Text('Territory: ${r['territory_mode'] ?? ''}${countries.isEmpty ? '' : ' ($countries)'}'),
+                Text('Permissions: $permissions'),
+                if (r['review_notes'] != null) Text('Review note: ${r['review_notes']}'),
                 const SizedBox(height: 8),
                 Wrap(spacing: 6, children: [
                   if (status == 'draft') OutlinedButton(onPressed: busy ? null : () => openDraft(r), child: const Text('Edit')),
@@ -192,7 +200,9 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
         catalogue = data is List ? data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
         if (contentId != null && !catalogue.any((e) => e['id'] == contentId)) contentId = null;
       });
-    } catch (e) { if (mounted) setState(() => error = e.toString()); }
+    } catch (e) { if (mounted) {
+        setState(() => error = e.toString());
+      } }
     finally { if (mounted) setState(() => loading = false); }
   }
 
@@ -285,7 +295,7 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
       const Text('Only grant what the signed agreement clearly permits. Conditional grants cannot be approved until resolved.'),
       for (final p in permissions.keys) ...[
         SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(p[0].toUpperCase() + p.substring(1)), value: permissions[p]!, onChanged: (v) => setState(() => permissions[p] = v)),
-        if (permissions[p]!) TextField(controller: conditions[p], decoration: InputDecoration(labelText: p + ' conditions (optional)')),
+        if (permissions[p]!) TextField(controller: conditions[p], decoration: InputDecoration(labelText: '$p conditions (optional)')),
       ],
       if (error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       const SizedBox(height: 12),
@@ -296,6 +306,6 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
   Widget field(TextEditingController controller, String label, bool required) => Padding(
     padding: const EdgeInsets.only(top: 10),
     child: TextFormField(controller: controller, decoration: InputDecoration(labelText: label),
-      validator: required ? (v) => v == null || v.trim().length < 2 ? 'Enter ' + label : null : null),
+      validator: required ? (v) => v == null || v.trim().length < 2 ? 'Enter $label' : null : null),
   );
 }
