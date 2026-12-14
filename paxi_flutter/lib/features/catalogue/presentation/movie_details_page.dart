@@ -22,7 +22,8 @@ class MovieDetailsPage extends ConsumerStatefulWidget {
 class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
   bool _working = false;
   bool _socialLoading = true;
-  bool _socialBusy = false;
+  bool _likeBusy = false;
+  bool _commentBusy = false;
   String? _socialError;
   MovieSocialSummary? _socialSummary;
   List<MovieSocialComment> _comments = const [];
@@ -69,34 +70,40 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
         setState(() => _socialError = error.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
-      if (mounted) setState(() => _socialLoading = false);
+      if (mounted) {
+        setState(() => _socialLoading = false);
+      }
     }
   }
 
   Future<void> _toggleLike() async {
-    if (_socialBusy || _socialSummary == null) return;
+    if (_likeBusy || _socialSummary == null) return;
     final client = ref.read(supabaseClientProvider);
     if (client == null || client.auth.currentSession == null) {
       _showMessage('Sign in to like this movie.');
       return;
     }
 
-    setState(() => _socialBusy = true);
+    setState(() => _likeBusy = true);
     try {
       final summary = await MovieSocialRepository(client).setLiked(
         widget.movie.id,
         liked: !_socialSummary!.likedByUser,
       );
-      if (mounted) setState(() => _socialSummary = summary);
+      if (mounted) {
+        setState(() => _socialSummary = summary);
+      }
     } catch (error) {
-      if (mounted) _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      if (mounted) {
+        _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
-      if (mounted) setState(() => _socialBusy = false);
+      if (mounted) setState(() => _likeBusy = false);
     }
   }
 
   Future<void> _submitComment() async {
-    if (_socialBusy) return;
+    if (_commentBusy) return;
     final body = _commentController.text.trim();
     if (body.isEmpty) {
       _showMessage('Write a comment before posting.');
@@ -113,16 +120,22 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
       return;
     }
 
-    setState(() => _socialBusy = true);
+    setState(() => _commentBusy = true);
     try {
       await MovieSocialRepository(client).addComment(widget.movie.id, body);
       _commentController.clear();
       await _loadSocial(showLoading: false);
-      if (mounted) _showMessage('Your comment has been posted.');
+      if (mounted) {
+        _showMessage('Your comment has been posted.');
+      }
     } catch (error) {
-      if (mounted) _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      if (mounted) {
+        _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
-      if (mounted) setState(() => _socialBusy = false);
+      if (mounted) {
+        setState(() => _commentBusy = false);
+      }
     }
   }
 
@@ -168,7 +181,7 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
             Row(
               children: [
                 FilledButton.tonalIcon(
-                  onPressed: _socialBusy ? null : _toggleLike,
+                  onPressed: _likeBusy ? null : _toggleLike,
                   icon: Icon(
                     summary.likedByUser ? Icons.favorite : Icons.favorite_border,
                     color: summary.likedByUser
@@ -202,12 +215,15 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 26),
+                SizedBox(
+                  width: 48,
+                  height: 48,
                   child: IconButton.filled(
+                    constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+                    padding: EdgeInsets.zero,
                     tooltip: 'Post comment',
-                    onPressed: _socialBusy ? null : _submitComment,
-                    icon: _socialBusy
+                    onPressed: _commentBusy ? null : _submitComment,
+                    icon: _commentBusy
                         ? const SizedBox(
                             width: 18,
                             height: 18,
@@ -317,9 +333,13 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
         ),
       );
     } catch (error) {
-      if (mounted) _showMessage(error.toString());
+      if (mounted) {
+        _showMessage(error.toString());
+      }
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) {
+        setState(() => _working = false);
+      }
     }
   }
 
@@ -328,11 +348,17 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
     setState(() => _working = true);
     try {
       await ref.read(paxiDownloadManagerProvider).startDownload(widget.movie);
-      if (mounted) _showMessage('Download authorized and added to your background queue.');
+      if (mounted) {
+        _showMessage('Download authorized and added to your background queue.');
+      }
     } catch (error) {
-      if (mounted) _showMessage(error.toString());
+      if (mounted) {
+        _showMessage(error.toString());
+      }
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) {
+        setState(() => _working = false);
+      }
     }
   }
 
@@ -401,22 +427,52 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
                 : const Icon(Icons.play_arrow_rounded),
             label: const Text('Watch now'),
           ),
-          if (movie.previewAssetId?.isNotEmpty == true) ...[
-            const SizedBox(height: 9),
-            OutlinedButton.icon(
-              onPressed: _working ? null : () => _watch(preview: true),
-              icon: const Icon(Icons.visibility_outlined),
-              label: const Text('Watch preview'),
+          const SizedBox(height: 9),
+          OutlinedButton.icon(
+            onPressed: _working || movie.previewAssetId?.isNotEmpty != true
+                ? null
+                : () => _watch(preview: true),
+            icon: const Icon(Icons.visibility_outlined),
+            label: Text(
+              movie.previewAssetId?.isNotEmpty == true
+                  ? 'Watch preview'
+                  : 'Preview not available',
             ),
-          ],
-          if (movie.hasDownloadAsset) ...[
-            const SizedBox(height: 9),
-            OutlinedButton.icon(
-              onPressed: _working ? null : _download,
-              icon: const Icon(Icons.download_outlined),
-              label: const Text('Download for offline'),
+          ),
+          if (movie.previewAssetId?.isNotEmpty != true)
+            const Padding(
+              padding: EdgeInsets.only(top: 5),
+              child: Text(
+                'A preview will appear when PAXI has a rights-cleared preview asset for this title.',
+                style: TextStyle(
+                  color: PaxiColors.textTertiary,
+                  fontSize: 11,
+                  height: 1.4,
+                ),
+              ),
             ),
-          ],
+          const SizedBox(height: 9),
+          OutlinedButton.icon(
+            onPressed: _working || !movie.hasDownloadAsset ? null : _download,
+            icon: const Icon(Icons.download_outlined),
+            label: Text(
+              movie.hasDownloadAsset
+                  ? 'Download for offline'
+                  : 'Download not available',
+            ),
+          ),
+          if (!movie.hasDownloadAsset)
+            const Padding(
+              padding: EdgeInsets.only(top: 5),
+              child: Text(
+                'Offline download will appear when an authorised PAXI download asset is published.',
+                style: TextStyle(
+                  color: PaxiColors.textTertiary,
+                  fontSize: 11,
+                  height: 1.4,
+                ),
+              ),
+            ),
           const SizedBox(height: 14),
           PaxiSurface(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Icon(Icons.verified_user_outlined, color: PaxiColors.goldOnDark),
@@ -464,7 +520,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
         ? VideoPlayerController.file(widget.localFile!)
         : VideoPlayerController.networkUrl(Uri.parse(widget.media!.url));
     _initialization = _controller.initialize().then((_) {
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {});
+      }
       return _controller.play();
     }).catchError((Object error) {
       if (mounted) {

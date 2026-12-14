@@ -290,6 +290,32 @@ class _TraktTitleDetailsState extends ConsumerState<_TraktTitleDetails> {
               ),
             ),
             const SizedBox(height: 14),
+            const Text(
+              'Preview and download are enabled only after a matching PAXI title has an authorised media asset. Trakt discovery results do not contain playable video files.',
+              style: TextStyle(
+                color: PaxiColors.textSecondary,
+                fontSize: 12,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: null,
+                  icon: const Icon(Icons.visibility_outlined),
+                  label: const Text('Preview unavailable'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: null,
+                  icon: const Icon(Icons.download_outlined),
+                  label: const Text('Download unavailable'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -304,7 +330,7 @@ class _TraktTitleDetailsState extends ConsumerState<_TraktTitleDetails> {
                 label: Text(
                   _openingPaxiTitle
                       ? 'Checking PAXI availability…'
-                      : 'Find on PAXI · Watch / Preview / Download',
+                      : 'Check PAXI watch, preview and download',
                 ),
               ),
             ),
