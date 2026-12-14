@@ -148,6 +148,7 @@ class DownloadRepository {
     required String requestId,
     required String ownerUserId,
     required bool completed,
+    int? bytesReceived,
     String? failureReason,
   }) async {
     _ensureSameUser(ownerUserId);
@@ -157,6 +158,7 @@ class DownloadRepository {
         body: {
           'requestId': requestId,
           'status': completed ? 'completed' : 'failed',
+          if (completed && bytesReceived != null) 'bytesReceived': bytesReceived,
           if (failureReason != null) 'failureReason': failureReason,
         },
       );
