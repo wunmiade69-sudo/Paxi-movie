@@ -11,6 +11,7 @@ on:
       - "supabase/functions/_shared/ai-rights-review.test.ts"
       - "supabase/functions/authorize-stream/**"
       - "supabase/functions/authorize-download/**"
+      - "supabase/functions/complete-download/**"
       - "supabase/functions/authorize-preview/**"
       - "supabase/functions/manage-content-rights/**"
       - "supabase/functions/ai-review-content-rights/**"
@@ -49,6 +50,9 @@ jobs:
 
       - name: Type-check preview authorization
         run: deno check --config supabase/functions/authorize-preview/deno.json supabase/functions/authorize-preview/index.ts
+
+      - name: Type-check download completion
+        run: deno check --config supabase/functions/complete-download/deno.json supabase/functions/complete-download/index.ts
 
       - name: Type-check admin rights management
         run: deno check --config supabase/functions/manage-content-rights/deno.json supabase/functions/manage-content-rights/index.ts
