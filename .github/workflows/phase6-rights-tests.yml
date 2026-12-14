@@ -5,6 +5,7 @@ on:
     branches:
       - flutter-migration/phase6-worldwide-rights
     paths:
+      - "supabase/functions/_shared/auth.ts"
       - "supabase/functions/_shared/rights.ts"
       - "supabase/functions/_shared/rights.test.ts"
       - "supabase/functions/_shared/ai-rights-review.ts"
