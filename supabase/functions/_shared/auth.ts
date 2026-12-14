@@ -18,3 +18,26 @@ export function getUserEmail(request: Request): string | null {
   const email = getUserClaims(request)?.email;
   return typeof email === "string" && email.length > 0 ? email : null;
 }
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/**
+ * Validate the bearer token with Supabase Auth. Decoding JWT claims alone is
+ * not authentication: an attacker can forge an unsigned payload.
+ */
+export async function getVerifiedUserId(
+  request: Request,
+  client: SupabaseClient,
+): Promise<string | null> {
+  const authorization = request.headers.get("Authorization");
+  const match = authorization?.match(/^Bearer\\s+([^\\s]+)$/i);
+  if (!match) return null;
+
+  try {
+    const { data, error } = await client.auth.getUser(match[1]);
+    if (error || !data.user?.id) return null;
+    return data.user.id;
+  } catch {
+    return null;
+  }
+}
