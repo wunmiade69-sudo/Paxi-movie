@@ -32,9 +32,11 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
     setState(() { loading = true; error = null; });
     try {
       final rows = await call({'action': 'list', 'limit': 100});
-      if (mounted) setState(() {
-        records = rows is List ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
-      });
+      if (mounted) {
+        setState(() {
+          records = rows is List ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() => error = e.toString().replaceFirst('Exception: ', ''));
@@ -53,7 +55,7 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
     final note = TextEditingController();
     if (action != 'submit') {
       final yes = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-        title: Text(action[0].toUpperCase() + action.substring(1) + ' licence'),
+        title: Text('${action[0].toUpperCase()}${action.substring(1)} licence'),
         content: TextField(controller: note, maxLines: 3, decoration: const InputDecoration(labelText: 'Review note')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
@@ -112,7 +114,7 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
               final r = rows[i];
               final status = (r['status'] ?? 'unknown').toString();
               final countries = (r['content_rights_territories'] as List? ?? []).whereType<Map>().map((e) => e['country_code'].toString()).join(', ');
-              final permissions = (r['content_rights_permissions'] as List? ?? []).whereType<Map>().map((e) => e['permission_type'].toString() + ': ' + (e['is_granted'] == true ? 'yes' : 'no')).join(' · ');
+              final permissions = (r['content_rights_permissions'] as List? ?? []).whereType<Map>().map((e) => '${e['permission_type']}: ${e['is_granted'] == true ? 'yes' : 'no'}').join(' · ');
               return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text((r['content_title'] ?? 'Untitled').toString(), style: Theme.of(context).textTheme.titleMedium)),
@@ -196,10 +198,14 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
     try {
       final response = await widget.client.functions.invoke('manage-content-rights', body: {'action': 'catalogue', 'contentType': type, 'limit': 100});
       final data = response.data is Map ? response.data['data'] : null;
-      if (mounted) setState(() {
-        catalogue = data is List ? data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
-        if (contentId != null && !catalogue.any((e) => e['id'] == contentId)) contentId = null;
-      });
+      if (mounted) {
+        setState(() {
+          catalogue = data is List ? data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
+          if (contentId != null && !catalogue.any((e) => e['id'] == contentId)) {
+            contentId = null;
+          }
+        });
+      }
     } catch (e) { if (mounted) {
         setState(() => error = e.toString());
       } }
@@ -212,7 +218,15 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
       initialDate: expiry ? (expires ?? starts.add(const Duration(days: 365))) : starts,
       firstDate: DateTime(2000), lastDate: DateTime(2100),
     );
-    if (date != null) setState(() { if (expiry) expires = date; else starts = date; });
+    if (date != null) {
+      setState(() {
+        if (expiry) {
+          expires = date;
+        } else {
+          starts = date;
+        }
+      });
+    }
   }
 
   Future<void> save() async {
