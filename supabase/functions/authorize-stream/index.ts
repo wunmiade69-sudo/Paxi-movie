@@ -1,4 +1,4 @@
-import { getUserId } from "../_shared/auth.ts";
+import { getVerifiedUserId } from "../_shared/auth.ts";
 import { createAdminClient } from "../_shared/admin.ts";
 import { json, optionsResponse } from "../_shared/http.ts";
 import { checkContentRights, limitSignedUrlLifetimeSeconds } from "../_shared/rights.ts";
@@ -14,8 +14,11 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return optionsResponse();
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  const userId = getUserId(req);
-  if (!userId) return json({ error: "Sign in to watch this film" }, 401);
+  const db = createAdminClient();
+  if (!db) return json({ error: "Streaming authorization is not configured" }, 503);
+
+  const userId = await getVerifiedUserId(req, db);
+  if (!userId) return json({ error: "A valid authenticated session is required to watch this film" }, 401);
 
   let body: unknown;
   try {
@@ -26,9 +29,6 @@ Deno.serve(async (req) => {
 
   const movieId = (body as Record<string, unknown> | null)?.movieId;
   if (!validId(movieId)) return json({ error: "A valid movieId is required" }, 400);
-
-  const db = createAdminClient();
-  if (!db) return json({ error: "Streaming authorization is not configured" }, 503);
 
   const { data: movie, error: movieError } = await db.from("movies")
     .select("id,title,is_premium,is_published,status,download_price_kobo,download_asset_id,duration_seconds")
