@@ -126,4 +126,4 @@ The repository's Flutter user app does not currently expose a dedicated admin fe
 
 ## Deployment and verification
 
-Feature branch only. Do not deploy to production until the GitHub checks pass, the admin dashboard is wired to the request contract, the `OPENAI_API_KEY` secret is configured securely, and staging tests confirm admin access, non-admin rejection, file validation, audit logging and no rights-status changes.
+Feature branch only. Do not deploy to production until the GitHub checks pass, the admin dashboard is wired to the request contract, the `GEMINI_API_KEY` secret is configured securely, and staging tests confirm admin access, non-admin rejection, file validation, audit logging and no rights-status changes.
