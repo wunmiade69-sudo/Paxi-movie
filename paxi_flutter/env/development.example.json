@@ -2,5 +2,6 @@
   "SUPABASE_URL": "https://xdsnggarnjxqesascjhf.supabase.co",
   "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_zQQu-U03Dkf8RwWIDaqKkA_oE3MRMap",
   "APP_ENV": "development",
-  "TRAKT_CLIENT_ID": "oDcMZjLyJy-goy9mOZz33MROlZDpSYDCNayPgKBz5aM"
+  "TRAKT_CLIENT_ID": "oDcMZjLyJy-goy9mOZz33MROlZDpSYDCNayPgKBz5aM",
+  "PAXI_APP_SHARE_URL": "https://github.com/wunmiade69-sudo/Paxi-movie"
 }
