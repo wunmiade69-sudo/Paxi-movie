@@ -63,17 +63,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final config = ref.watch(appConfigProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Explore'),
-        actions: [
-          IconButton(
-            tooltip: 'Clear search',
-            onPressed: _searchController.text.isEmpty ? null : _clearSearch,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Explore')),
       body: SafeArea(
         top: false,
         child: ListView(
@@ -498,9 +488,23 @@ class _SearchResults extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            PaxiSectionHeader(
-              title: 'Search results',
-              actionLabel: '${items.length} found',
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Search results',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                Text(
+                  '${items.length} found',
+                  style: const TextStyle(
+                    color: PaxiColors.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 14),
             LayoutBuilder(
