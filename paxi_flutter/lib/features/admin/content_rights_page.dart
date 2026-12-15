@@ -18,7 +18,7 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
   Future<dynamic> call(Map<String, dynamic> body) async {
     final response = await widget.client.functions.invoke('manage-content-rights', body: body);
     final data = response.data;
-    if (data is Map && data['error'] is String) throw Exception(data['error']);
+    if (data is Map && data['error'] is String) { throw Exception(data['error']); }
     return data is Map ? data['data'] : data;
   }
 
@@ -48,7 +48,7 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
     final saved = await Navigator.push<bool>(context, MaterialPageRoute(
       builder: (_) => _RightsDraftPage(client: widget.client, existing: row),
     ));
-    if (saved == true) load();
+    if (saved == true) { load(); }
   }
 
   Future<void> act(Map<String, dynamic> row, String action) async {
@@ -254,7 +254,7 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
         'permissions': {for (final p in permissions.keys) p: {'granted': permissions[p], 'conditions': conditions[p]!.text.trim()}},
       });
       final data = response.data;
-      if (data is Map && data['error'] is String) throw Exception(data['error']);
+      if (data is Map && data['error'] is String) { throw Exception(data['error']); }
       if (mounted) {
         Navigator.pop(context, true);
       }
