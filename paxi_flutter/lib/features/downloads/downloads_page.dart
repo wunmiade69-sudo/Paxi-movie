@@ -5,6 +5,7 @@ import '../../app/app_providers.dart';
 import '../../core/theme/paxi_theme.dart';
 import '../../core/widgets/paxi_components.dart';
 import '../catalogue/presentation/movie_details_page.dart';
+import '../local_videos/local_videos_page.dart';
 import 'data/paxi_download_manager.dart';
 
 class DownloadsPage extends ConsumerWidget {
@@ -19,6 +20,13 @@ class DownloadsPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Downloads'),
         actions: [
+          IconButton(
+            tooltip: 'Browse videos on this device',
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => const LocalVideosPage()),
+            ),
+            icon: const Icon(Icons.video_library_outlined),
+          ),
           IconButton(
             tooltip: 'Refresh downloads',
             onPressed: () => ref.invalidate(paxiDownloadsProvider),

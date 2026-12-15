@@ -10,6 +10,8 @@ import '../../../core/theme/paxi_theme.dart';
 import '../../../core/widgets/paxi_components.dart';
 import '../data/content_access_repository.dart';
 import '../data/movie_social_repository.dart';
+import '../data/movie_repository.dart';
+import '../../local_videos/data/local_video_library_repository.dart';
 import '../domain/movie.dart';
 import '../../../app/app_providers.dart';
 
@@ -322,7 +324,9 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
     try {
       final client = ref.read(supabaseClientProvider);
       if (client == null) {
-        throw const ContentAccessException('Connect and sign in to your PAXI account first.');
+        throw const ContentAccessException(
+          'Connect and sign in to your PAXI account first.',
+        );
       }
       final repository = ContentAccessRepository(client);
       final media = preview
@@ -331,11 +335,59 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
               assetId: widget.movie.previewAssetId!,
               title: widget.movie.title,
             )
-          : await repository.authorizeStream(widget.movie.id, widget.movie.title);
+          : await repository.authorizeStream(
+              widget.movie.id,
+              widget.movie.title,
+            );
+
+      // Build a queue from PAXI's published catalogue, never from Trakt
+      // discovery results. Each item is re-authorized by the backend at the
+      // moment the viewer presses Next or Previous.
+      var queueMovies = <Movie>[widget.movie];
+      var queueIndex = 0;
+      if (!preview) {
+        try {
+          queueMovies = (await MovieRepository(client).getLatestPublished(
+            limit: 50,
+          )).toList(growable: true);
+        } catch (_) {
+          queueMovies = <Movie>[widget.movie];
+        }
+        if (!queueMovies.any((item) => item.id == widget.movie.id)) {
+          queueMovies.insert(0, widget.movie);
+        }
+        queueIndex = queueMovies.indexWhere(
+          (item) => item.id == widget.movie.id,
+        );
+        if (queueIndex < 0) {
+          queueMovies.insert(0, widget.movie);
+          queueIndex = 0;
+        }
+      }
+
+      final playbackQueue = preview
+          ? const <PaxiPlaybackQueueItem>[]
+          : queueMovies
+              .map(
+                (item) => PaxiPlaybackQueueItem(
+                  title: item.title,
+                  authorize: () => repository.authorizeStream(
+                    item.id,
+                    item.title,
+                  ),
+                ),
+              )
+              .toList(growable: false);
+
       if (!mounted) return;
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => PaxiVideoPlayerPage(media: media, isPreview: preview),
+          builder: (_) => PaxiVideoPlayerPage(
+            media: media,
+            isPreview: preview,
+            movieQueue: playbackQueue,
+            initialMovieQueueIndex: queueIndex,
+          ),
         ),
       );
     } catch (error) {
@@ -496,25 +548,37 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
   }
 }
 
+class PaxiPlaybackQueueItem {
+  const PaxiPlaybackQueueItem({
+    required this.title,
+    required this.authorize,
+  });
+
+  final String title;
+  final Future<AuthorizedMedia> Function() authorize;
+}
+
 class PaxiVideoPlayerPage extends StatefulWidget {
   const PaxiVideoPlayerPage({
     this.media,
     this.localFile,
     this.title,
-    this.onPrevious,
-    this.onNext,
+    this.movieQueue = const <PaxiPlaybackQueueItem>[],
+    this.initialMovieQueueIndex = 0,
+    this.localQueue = const <PaxiLocalVideo>[],
+    this.initialLocalQueueIndex = 0,
     required this.isPreview,
     super.key,
-  }) : assert(media != null || localFile != null);
+  }) : assert(media != null || localFile != null || localQueue.length > 0);
 
   final AuthorizedMedia? media;
   final File? localFile;
   final String? title;
+  final List<PaxiPlaybackQueueItem> movieQueue;
+  final int initialMovieQueueIndex;
+  final List<PaxiLocalVideo> localQueue;
+  final int initialLocalQueueIndex;
   final bool isPreview;
-
-  /// Optional navigation hooks for callers that launch playback with a queue.
-  final VoidCallback? onPrevious;
-  final VoidCallback? onNext;
 
   @override
   State<PaxiVideoPlayerPage> createState() => _PaxiVideoPlayerPageState();
@@ -524,8 +588,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   static const MethodChannel _deviceControls =
       MethodChannel('com.paxi.movie/player_controls');
 
-  late final VideoPlayerController _controller;
+  late VideoPlayerController _controller;
   Future<void>? _initialization;
+  AuthorizedMedia? _currentMedia;
   String? _error;
   String? _seekFeedback;
   Timer? _hideControlsTimer;
@@ -534,60 +599,123 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   double _brightness = 0.55;
   double _playerWidth = 0;
   double? _doubleTapX;
+  int _activeMovieQueueIndex = 0;
+  int _activeLocalQueueIndex = 0;
   bool _controlsVisible = true;
   bool _locked = false;
   bool _landscape = false;
+  bool _switching = false;
+  bool _lastIsPlaying = false;
+  bool _endHandled = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = widget.localFile != null
-        ? VideoPlayerController.file(widget.localFile!)
-        : VideoPlayerController.networkUrl(Uri.parse(widget.media!.url));
-    _initialization = _controller.initialize().then((_) async {
+    _activeMovieQueueIndex = _safeIndex(
+      widget.initialMovieQueueIndex,
+      widget.movieQueue.length,
+    );
+    _activeLocalQueueIndex = _safeIndex(
+      widget.initialLocalQueueIndex,
+      widget.localQueue.length,
+    );
+    _currentMedia = widget.media;
+    _controller = _createInitialController();
+    _controller.addListener(_handleControllerChanged);
+    _initialization = _initializeController(_controller).then((_) {
       if (!mounted) return;
-      await _controller.setVolume(_volume);
-      await _controller.play();
-      if (mounted) {
-        setState(() {});
-        _scheduleHideControls();
-      }
+      _lastIsPlaying = _controller.value.isPlaying;
+      setState(() {});
+      _scheduleHideControls();
     }).catchError((Object error) {
       if (mounted) {
         setState(() {
-          _error = widget.localFile != null
-              ? 'This saved video could not be opened. The file may be damaged.'
+          _error = widget.localQueue.isNotEmpty || widget.localFile != null
+              ? 'This saved video could not be opened. The file may be damaged or use an unsupported format.'
               : 'This video could not be played. Check your connection and try again.';
         });
       }
     });
     unawaited(_setKeepScreenOn(true));
-    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
+    );
     _scheduleHideControls();
+  }
+
+  int _safeIndex(int requested, int length) {
+    if (length <= 0) return 0;
+    return requested.clamp(0, length - 1).toInt();
+  }
+
+  VideoPlayerController _createInitialController() {
+    if (widget.localQueue.isNotEmpty) {
+      return VideoPlayerController.file(
+        widget.localQueue[_activeLocalQueueIndex].file,
+      );
+    }
+    if (widget.localFile != null) {
+      return VideoPlayerController.file(widget.localFile!);
+    }
+    return VideoPlayerController.networkUrl(Uri.parse(widget.media!.url));
+  }
+
+  Future<void> _initializeController(
+    VideoPlayerController controller,
+  ) async {
+    await controller.initialize();
+    await controller.setVolume(_volume);
+    await controller.play();
   }
 
   @override
   void dispose() {
     _hideControlsTimer?.cancel();
     _feedbackTimer?.cancel();
+    _controller.removeListener(_handleControllerChanged);
     unawaited(_controller.dispose());
     unawaited(_setKeepScreenOn(false));
     if (Platform.isAndroid) {
-      unawaited(_deviceControls.invokeMethod<void>(
-        'setBrightness',
-        <String, Object>{'value': -1.0},
-      ).catchError((Object _) {}));
+      unawaited(
+        _deviceControls
+            .invokeMethod<void>(
+              'setBrightness',
+              <String, Object>{'value': -1.0},
+            )
+            .catchError((Object _) {}),
+      );
     }
-    unawaited(SystemChrome.setPreferredOrientations(
-      const <DeviceOrientation>[DeviceOrientation.portraitUp],
-    ));
+    unawaited(
+      SystemChrome.setPreferredOrientations(
+        const <DeviceOrientation>[DeviceOrientation.portraitUp],
+      ),
+    );
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     super.dispose();
   }
 
-  String get _pageTitle => widget.isPreview
-      ? 'Preview'
-      : widget.media?.title ?? widget.title ?? 'Offline playback';
+  bool get _usingLocalQueue => widget.localQueue.isNotEmpty;
+
+  int get _activeQueueIndex =>
+      _usingLocalQueue ? _activeLocalQueueIndex : _activeMovieQueueIndex;
+
+  int get _queueLength =>
+      _usingLocalQueue ? widget.localQueue.length : widget.movieQueue.length;
+
+  bool get _canPrevious => _queueLength > 1 && _activeQueueIndex > 0;
+
+  bool get _canNext =>
+      _queueLength > 1 && _activeQueueIndex < _queueLength - 1;
+
+  String get _pageTitle {
+    if (_usingLocalQueue) {
+      return widget.localQueue[_activeLocalQueueIndex].title;
+    }
+    if (widget.movieQueue.isNotEmpty) {
+      return widget.movieQueue[_activeMovieQueueIndex].title;
+    }
+    return _currentMedia?.title ?? widget.title ?? 'Offline playback';
+  }
 
   Future<void> _setKeepScreenOn(bool enabled) async {
     if (!Platform.isAndroid) return;
@@ -597,9 +725,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
         <String, Object>{'enabled': enabled},
       );
     } on PlatformException {
-      // Keep playback usable if the platform control cannot be applied.
+      // Playback remains available if the platform control cannot be applied.
     } on MissingPluginException {
-      // The platform channel is Android-only.
+      // This platform bridge is Android-only.
     }
   }
 
@@ -636,6 +764,34 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  void _handleControllerChanged() {
+    if (!mounted) return;
+    final value = _controller.value;
+    if (value.isPlaying != _lastIsPlaying) {
+      _lastIsPlaying = value.isPlaying;
+      setState(() {});
+      if (value.isPlaying) {
+        _scheduleHideControls();
+      } else {
+        _hideControlsTimer?.cancel();
+      }
+    }
+
+    final reachedEnd = value.isInitialized &&
+        value.duration > Duration.zero &&
+        value.position >= value.duration &&
+        !value.isPlaying &&
+        !value.isBuffering;
+    if (reachedEnd && !_endHandled) {
+      _endHandled = true;
+      if (_canNext) {
+        unawaited(_goNext());
+      } else {
+        setState(() => _controlsVisible = true);
+      }
+    }
+  }
+
   void _scheduleHideControls() {
     _hideControlsTimer?.cancel();
     if (!_controller.value.isPlaying || _locked || !_controlsVisible) return;
@@ -664,7 +820,10 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       await _controller.play();
       _scheduleHideControls();
     }
-    if (mounted) setState(() {});
+    if (mounted) {
+      _lastIsPlaying = _controller.value.isPlaying;
+      setState(() {});
+    }
   }
 
   Future<void> _seekBy(Duration amount) async {
@@ -695,18 +854,156 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     _seekBy(Duration(seconds: isForward ? 10 : -10));
   }
 
+  Future<void> _goPrevious() async {
+    if (!_canPrevious || _switching || _locked) return;
+    final target = _activeQueueIndex - 1;
+    if (_usingLocalQueue) {
+      await _switchToLocalVideo(target);
+    } else {
+      await _switchToMovie(target);
+    }
+  }
+
+  Future<void> _goNext() async {
+    if (!_canNext || _switching || _locked) return;
+    final target = _activeQueueIndex + 1;
+    if (_usingLocalQueue) {
+      await _switchToLocalVideo(target);
+    } else {
+      await _switchToMovie(target);
+    }
+  }
+
+  Future<void> _switchToLocalVideo(int index) async {
+    if (index < 0 || index >= widget.localQueue.length || _switching) return;
+    setState(() => _switching = true);
+    VideoPlayerController? candidate;
+    var previousPaused = false;
+    final previous = _controller;
+    try {
+      final video = widget.localQueue[index];
+      candidate = VideoPlayerController.file(video.file);
+      await candidate.initialize();
+      await candidate.setVolume(_volume);
+      if (!mounted) {
+        await candidate.dispose();
+        return;
+      }
+
+      await previous.pause();
+      previousPaused = true;
+      await candidate.play();
+      previous.removeListener(_handleControllerChanged);
+      setState(() {
+        _controller = candidate!;
+        _activeLocalQueueIndex = index;
+        _currentMedia = null;
+        _initialization = Future<void>.value();
+        _error = null;
+        _switching = false;
+        _controlsVisible = true;
+        _endHandled = false;
+        _lastIsPlaying = _controller.value.isPlaying;
+      });
+      _controller.addListener(_handleControllerChanged);
+      try {
+        await previous.dispose();
+      } catch (_) {}
+      _scheduleHideControls();
+    } catch (error) {
+      if (candidate != null) {
+        try {
+          await candidate.dispose();
+        } catch (_) {}
+      }
+      if (previousPaused && mounted) {
+        try {
+          await previous.play();
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() => _switching = false);
+        _showPlayerMessage(
+          'Could not play ' +
+              widget.localQueue[index].title +
+              '. The file may be unsupported.',
+        );
+      }
+    }
+  }
+
+  Future<void> _switchToMovie(int index) async {
+    if (index < 0 || index >= widget.movieQueue.length || _switching) return;
+    setState(() => _switching = true);
+    VideoPlayerController? candidate;
+    var previousPaused = false;
+    final previous = _controller;
+    try {
+      // Every remote queue change goes through the same rights, territory,
+      // entitlement and secure-URL checks used by Watch now.
+      final authorized = await widget.movieQueue[index].authorize();
+      candidate = VideoPlayerController.networkUrl(Uri.parse(authorized.url));
+      await candidate.initialize();
+      await candidate.setVolume(_volume);
+      if (!mounted) {
+        await candidate.dispose();
+        return;
+      }
+
+      await previous.pause();
+      previousPaused = true;
+      await candidate.play();
+      previous.removeListener(_handleControllerChanged);
+      setState(() {
+        _controller = candidate!;
+        _activeMovieQueueIndex = index;
+        _currentMedia = authorized;
+        _initialization = Future<void>.value();
+        _error = null;
+        _switching = false;
+        _controlsVisible = true;
+        _endHandled = false;
+        _lastIsPlaying = _controller.value.isPlaying;
+      });
+      _controller.addListener(_handleControllerChanged);
+      try {
+        await previous.dispose();
+      } catch (_) {}
+      _scheduleHideControls();
+    } catch (error) {
+      if (candidate != null) {
+        try {
+          await candidate.dispose();
+        } catch (_) {}
+      }
+      if (previousPaused && mounted) {
+        try {
+          await previous.play();
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() => _switching = false);
+        _showPlayerMessage(error.toString());
+      }
+    }
+  }
+
   Future<void> _toggleRotation() async {
     _landscape = !_landscape;
-    await SystemChrome.setPreferredOrientations(
-      _landscape
-          ? const <DeviceOrientation>[
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ]
-          : const <DeviceOrientation>[DeviceOrientation.portraitUp],
-    );
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    if (mounted) setState(() {});
+    try {
+      await SystemChrome.setPreferredOrientations(
+        _landscape
+            ? const <DeviceOrientation>[
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ]
+            : const <DeviceOrientation>[DeviceOrientation.portraitUp],
+      );
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      if (mounted) setState(() {});
+    } catch (_) {
+      _showPlayerMessage('Screen rotation could not be changed.');
+    }
   }
 
   void _toggleLock() {
@@ -821,6 +1118,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
 
   Widget _buildBottomControls() {
     final value = _controller.value;
+    final queuePosition = (_activeQueueIndex + 1).toString() +
+        ' / ' +
+        _queueLength.toString();
     return Positioned(
       left: 8,
       right: 8,
@@ -842,17 +1142,18 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   IconButton(
-                    tooltip: 'Previous title (requires a playlist)',
-                    onPressed: widget.onPrevious,
+                    tooltip: 'Previous title',
+                    onPressed: _canPrevious && !_switching ? _goPrevious : null,
                     icon: Icon(
                       Icons.skip_previous_rounded,
-                      color:
-                          widget.onPrevious == null ? Colors.white38 : Colors.white,
+                      color: _canPrevious ? Colors.white : Colors.white38,
                     ),
                   ),
                   IconButton(
                     tooltip: 'Back 10 seconds',
-                    onPressed: () => _seekBy(const Duration(seconds: -10)),
+                    onPressed: _switching
+                        ? null
+                        : () => _seekBy(const Duration(seconds: -10)),
                     icon: const Icon(
                       Icons.replay_10_rounded,
                       color: Colors.white,
@@ -862,7 +1163,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                   const SizedBox(width: 14),
                   IconButton.filled(
                     tooltip: value.isPlaying ? 'Pause' : 'Play',
-                    onPressed: _togglePlayback,
+                    onPressed: _switching ? null : _togglePlayback,
                     style: IconButton.styleFrom(
                       backgroundColor: PaxiColors.gold,
                       foregroundColor: Colors.black,
@@ -878,7 +1179,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                   const SizedBox(width: 14),
                   IconButton(
                     tooltip: 'Forward 10 seconds',
-                    onPressed: () => _seekBy(const Duration(seconds: 10)),
+                    onPressed: _switching
+                        ? null
+                        : () => _seekBy(const Duration(seconds: 10)),
                     icon: const Icon(
                       Icons.forward_10_rounded,
                       color: Colors.white,
@@ -886,15 +1189,27 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Next title (requires a playlist)',
-                    onPressed: widget.onNext,
+                    tooltip: 'Next title',
+                    onPressed: _canNext && !_switching ? _goNext : null,
                     icon: Icon(
                       Icons.skip_next_rounded,
-                      color: widget.onNext == null ? Colors.white38 : Colors.white,
+                      color: _canNext ? Colors.white : Colors.white38,
                     ),
                   ),
                 ],
               ),
+              if (_queueLength > 1)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Text(
+                    queuePosition,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Row(
@@ -1001,6 +1316,12 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                                         ),
                                       ),
                                     ),
+                                  ),
+                                ),
+                              if (_switching)
+                                const Center(
+                                  child: CircularProgressIndicator(
+                                    color: PaxiColors.gold,
                                   ),
                                 ),
                               if (_controlsVisible && !_locked) ...[

@@ -12,6 +12,7 @@ import 'movie_details_page.dart';
 import '../domain/trakt_title.dart';
 import 'trakt_attribution.dart';
 import 'trakt_title_card.dart';
+import '../../local_videos/local_videos_page.dart';
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -31,6 +32,13 @@ class HomePage extends ConsumerWidget {
       appBar: AppBar(
         title: const PaxiBrandLockup(iconSize: 34),
         actions: [
+          IconButton(
+            tooltip: 'Open local videos',
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => const LocalVideosPage()),
+            ),
+            icon: const Icon(Icons.video_library_outlined),
+          ),
           IconButton(
             tooltip: 'Search movies and TV shows',
             onPressed: () => context.go('/discover'),
