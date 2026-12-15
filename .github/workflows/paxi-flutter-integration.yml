@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - flutter-migration/phase5-catalogue
+      - flutter-migration/phase6-worldwide-rights
       - development
     paths:
       - "paxi_flutter/**"
