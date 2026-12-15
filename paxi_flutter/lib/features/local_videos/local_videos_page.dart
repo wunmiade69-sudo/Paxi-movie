@@ -1,11 +1,14 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:video_thumbnail/video_thumbnail.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/theme/paxi_theme.dart';
 import '../catalogue/presentation/movie_details_page.dart';
 import 'data/local_video_library_repository.dart';
+
+const MethodChannel _localVideoThumbnailChannel =
+    MethodChannel('com.paxi.movie/local_video_thumbnails');
 
 class LocalVideosPage extends StatefulWidget {
   const LocalVideosPage({super.key});
@@ -624,16 +627,27 @@ class _LocalVideoThumbnailState extends State<_LocalVideoThumbnail> {
     _thumbnail = _loadThumbnail();
   }
 
+  @override
+  void didUpdateWidget(covariant _LocalVideoThumbnail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.video.file.path != widget.video.file.path) {
+      _thumbnail = _loadThumbnail();
+    }
+  }
+
   Future<Uint8List?> _loadThumbnail() async {
     try {
-      return await VideoThumbnail.thumbnailData(
-        video: widget.video.file.path,
-        imageFormat: ImageFormat.JPEG,
-        maxWidth: 480,
-        quality: 65,
-        timeMs: 1000,
+      return await _localVideoThumbnailChannel.invokeMethod<Uint8List>(
+        'getThumbnail',
+        <String, Object>{
+          'path': widget.video.file.path,
+          'timeMs': 1000,
+          'maxWidth': 480,
+        },
       );
-    } catch (_) {
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
       return null;
     }
   }
