@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
 import '../../../core/theme/paxi_theme.dart';
@@ -15,6 +17,11 @@ import '../data/content_access_repository.dart';
 import '../data/movie_social_repository.dart';
 import '../domain/movie.dart';
 import '../../../app/app_providers.dart';
+
+const _paxiShareUrl = String.fromEnvironment(
+  'PAXI_APP_SHARE_URL',
+  defaultValue: 'https://github.com/wunmiade69-sudo/Paxi-movie',
+);
 
 class MovieDetailsPage extends ConsumerStatefulWidget {
   const MovieDetailsPage({required this.movie, super.key});
@@ -590,8 +597,8 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
         await platformPlayer.waitForPlayerInitialization;
       }
       if (platformPlayer is NativePlayer) {
-        await platformPlayer.setProperty('volume-max', '800');
-        _volumeMaximum = 800;
+        await platformPlayer.setProperty('volume-max', '300');
+        _volumeMaximum = 300;
       } else {
         _volumeMaximum = 100;
       }
@@ -1095,10 +1102,10 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                         ],
                       ),
                       Slider(
-                        value: _volume.clamp(0.0, 800.0).toDouble(),
+                        value: _volume.clamp(0.0, 300.0).toDouble(),
                         min: 0,
-                        max: 800,
-                        divisions: 80,
+                        max: 300,
+                        divisions: 60,
                         activeColor: PaxiColors.gold,
                         onChanged: (value) {
                           unawaited(_setVolume(value));
@@ -1106,7 +1113,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                         },
                       ),
                       const Text(
-                        'Maximum boost is capped at 800%. High amplification can distort audio and may damage speakers or hearing. Keep volume near 100% when possible.',
+                        'Maximum boost is capped at 300%. High amplification can still distort audio or damage speakers and hearing. Keep volume near 100% when possible.',
                         style: TextStyle(
                           color: PaxiColors.textSecondary,
                           fontSize: 11,
@@ -1167,6 +1174,19 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                           unawaited(_applyFullscreen(!_isFullscreen));
                         },
                       ),
+                      settingHeading('SHARE PAXI'),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.qr_code_2_rounded, color: PaxiColors.goldOnDark),
+                        title: const Text('Share PAXI Movie'),
+                        subtitle: const Text('Share the PAXI link or show its QR code'),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) _showPaxiShareDialog();
+                          });
+                        },
+                      ),
                       settingHeading('HELP'),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -1192,6 +1212,94 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     if (mounted) _showMainControls();
   }
 
+  Future<void> _showPaxiShareDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: PaxiColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Share PAXI Movie'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Invite friends to discover PAXI Movie.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: PaxiColors.textSecondary),
+              ),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: QrImageView(
+                  data: _paxiShareUrl,
+                  version: QrVersions.auto,
+                  size: 208,
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black,
+                  errorCorrectionLevel: QrErrorCorrectLevel.Q,
+                  semanticsLabel: 'PAXI Movie share link QR code',
+                ),
+              ),
+              const SizedBox(height: 12),
+              SelectableText(
+                _paxiShareUrl,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: PaxiColors.textSecondary, fontSize: 11),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'The official app-store download page has not been published yet. '
+                'Until then, this QR opens the PAXI project page. Set '
+                'PAXI_APP_SHARE_URL to the official download link for release builds.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: PaxiColors.textTertiary, fontSize: 10, height: 1.4),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(const ClipboardData(text: _paxiShareUrl));
+              if (dialogContext.mounted) {
+                Navigator.pop(dialogContext);
+                _showPlayerMessage('PAXI link copied.');
+              }
+            },
+            icon: const Icon(Icons.copy_rounded),
+            label: const Text('Copy link'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              unawaited(
+                SharePlus.instance.share(
+                  ShareParams(
+                    title: 'PAXI Movie',
+                    text: 'Discover PAXI Movie with me: $_paxiShareUrl',
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.share_rounded),
+            label: const Text('Share'),
+          ),
+        ],
+      ),
+    );
+    if (mounted) _showMainControls();
+  }
+
+  void _showPlayerMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _showPlayerHelp() async {
     await showDialog<void>(
       context: context,
@@ -1204,9 +1312,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
             children: [
               Text('Tap the middle of the video to show or hide player controls.'),
               SizedBox(height: 12),
-              Text('Tap or swipe vertically on the left side to change screen brightness.'),
+              Text('Drag up or down on the left side to raise or lower screen brightness.'),
               SizedBox(height: 12),
-              Text('Tap or swipe vertically on the right side to change video volume.'),
+              Text('Drag up or down on the right side to raise or lower video volume (max 300%).'),
               SizedBox(height: 12),
               Text('Double-tap the left or right side to skip backward or forward by 10 seconds.'),
               SizedBox(height: 12),
