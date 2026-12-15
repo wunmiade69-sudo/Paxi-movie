@@ -46,34 +46,86 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Widget build(BuildContext context) {
     final config = ref.watch(appConfigProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Explore')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
-        children: [
-          Text(
-            'Find something good to watch.',
-            style: Theme.of(context).textTheme.titleLarge,
+      appBar: AppBar(
+        title: const Text('Explore'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh discovery',
+            onPressed: () {
+              ref.invalidate(trendingMoviesProvider);
+              ref.invalidate(trendingShowsProvider);
+            },
+            icon: const Icon(Icons.refresh_rounded),
           ),
-          const SizedBox(height: 6),
-          const Text(
-            'Search movies and TV shows, discover what is trending, and open a title for more details.',
-            style: TextStyle(
-              color: PaxiColors.textSecondary,
-              fontSize: 12,
-              height: 1.4,
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  PaxiColors.gold.withValues(alpha: 0.18),
+                  PaxiColors.surface,
+                  PaxiColors.background,
+                ],
+              ),
+              border: Border.all(color: PaxiColors.gold.withValues(alpha: 0.22)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'FIND YOUR NEXT WATCH',
+                  style: TextStyle(
+                    color: PaxiColors.goldOnDark,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Explore',
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Discover trending movies, series and stories worth watching.',
+                  style: TextStyle(
+                    color: PaxiColors.textSecondary,
+                    fontSize: 12,
+                    height: 1.45,
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 18),
           TextField(
             controller: _searchController,
             onChanged: _onSearchChanged,
+            onSubmitted: (value) {
+              _debounce?.cancel();
+              setState(() => _query = value.trim());
+            },
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
-              hintText: 'Search movies or TV shows',
+              hintText: 'Search movies, anime or TV shows',
               prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: _searchController.text.isEmpty
-                  ? null
-                  : IconButton(
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_searchController.text.isNotEmpty)
+                    IconButton(
                       tooltip: 'Clear search',
                       onPressed: () {
                         _searchController.clear();
@@ -82,43 +134,74 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                       },
                       icon: const Icon(Icons.close_rounded),
                     ),
+                  IconButton(
+                    tooltip: 'Search',
+                    onPressed: () {
+                      _debounce?.cancel();
+                      setState(() => _query = _searchController.text.trim());
+                    },
+                    icon: const Icon(Icons.arrow_forward_rounded, color: PaxiColors.goldOnDark),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              ('All genres', null),
-              ('Action', 'action'),
-              ('Adventure', 'adventure'),
-              ('Comedy', 'comedy'),
-              ('Crime', 'crime'),
-              ('Drama', 'drama'),
-              ('Fantasy', 'fantasy'),
-              ('Horror', 'horror'),
-              ('Romance', 'romance'),
-              ('Sci-Fi', 'science-fiction'),
-              ('Thriller', 'thriller'),
-            ].map(
-              (item) => ChoiceChip(
-                label: Text(item.$1),
-                selected: _genre == item.$2,
-                onSelected: (_) => setState(() => _genre = item.$2),
-              ),
-            ).toList(),
+          SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                ('All genres', null),
+                ('Action', 'action'),
+                ('Adventure', 'adventure'),
+                ('Comedy', 'comedy'),
+                ('Crime', 'crime'),
+                ('Drama', 'drama'),
+                ('Fantasy', 'fantasy'),
+                ('Horror', 'horror'),
+                ('Romance', 'romance'),
+                ('Sci-Fi', 'science-fiction'),
+                ('Thriller', 'thriller'),
+              ].map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(item.$1),
+                    selected: _genre == item.$2,
+                    onSelected: (_) => setState(() => _genre = item.$2),
+                  ),
+                ),
+              ).toList(),
+            ),
           ),
           const SizedBox(height: 14),
           SegmentedButton<String>(
             segments: const [
-              ButtonSegment(value: 'all', label: Text('All')),
-              ButtonSegment(value: 'movie', label: Text('Movies')),
-              ButtonSegment(value: 'show', label: Text('TV Shows')),
+              ButtonSegment(
+                value: 'all',
+                label: Text('All titles'),
+                icon: Icon(Icons.grid_view_rounded),
+              ),
+              ButtonSegment(
+                value: 'movie',
+                label: Text('Movies'),
+                icon: Icon(Icons.movie_outlined),
+              ),
+              ButtonSegment(
+                value: 'show',
+                label: Text('Series'),
+                icon: Icon(Icons.live_tv_outlined),
+              ),
             ],
             selected: {_filter},
             onSelectionChanged: (selection) =>
                 setState(() => _filter = selection.first),
             showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(
+              selectedBackgroundColor: PaxiColors.gold.withValues(alpha: 0.18),
+              selectedForegroundColor: PaxiColors.goldOnDark,
+            ),
           ),
           const SizedBox(height: 22),
           if (!config.isTraktConfigured)
@@ -126,7 +209,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               icon: Icons.movie_filter_outlined,
               title: 'Movie catalogue is not connected',
               message:
-                  'Add your free Trakt Client ID in the app build configuration to load trending titles and search results.',
+                  'The discovery catalogue is not connected yet. Add the Trakt Client ID in the app build configuration to load trending titles and search results.',
             )
           else if (_query.isEmpty)
             _DiscoverTrendingSections(genre: _genre)
