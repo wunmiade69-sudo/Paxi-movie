@@ -1321,6 +1321,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     return '$mm:$ss';
   }
 
+  String get _playbackRateLabel =>
+      _playbackRate.toString().replaceFirst('.0', '');
+
   Widget _buildSideControl(_PlayerSideControl side) {
     final isBrightness = side == _PlayerSideControl.brightness;
     final value = isBrightness ? _brightness : _volume;
@@ -1378,7 +1381,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            '${(value * 100).round()}%',
+            isBrightness ? '${(value * 100).round()}%' : '${value.round()}%',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 10,
@@ -1577,7 +1580,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                                     tooltip: 'Rotate screen',
                                     onPressed: _rotateScreen,
                                     icon: const Icon(
-                                      Icons.screen_rotation_alt_rounded,
+                                      Icons.screen_rotation_rounded,
                                       color: Colors.white,
                                     ),
                                   ),
@@ -1739,7 +1742,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                                         style: const TextStyle(color: Colors.white70, fontSize: 10),
                                       ),
                                       Text(
-                                        '${_playbackRate == 1 ? '1' : _playbackRate.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\\.$'), '')}× speed',
+                                        '${_playbackRateLabel}× speed',
                                         style: const TextStyle(color: Colors.white70, fontSize: 10),
                                       ),
                                     ],
