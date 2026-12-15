@@ -6,6 +6,7 @@ import '../../core/theme/paxi_theme.dart';
 import '../../core/widgets/paxi_components.dart';
 import '../auth/data/auth_repository.dart';
 import '../auth/domain/paxi_profile.dart';
+import '../admin/admin_ai_assistant_page.dart';
 import '../admin/content_rights_page.dart';
 
 class ProfilePage extends ConsumerStatefulWidget {
@@ -337,6 +338,20 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                     ),
                     if (profile.role == 'admin') ...[
                       const SizedBox(height: 14),
+                      FilledButton.icon(
+                        onPressed: () {
+                          final client = ref.read(supabaseClientProvider);
+                          if (client == null) return;
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => AdminAiAssistantPage(client: client),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.auto_awesome_rounded),
+                        label: const Text('Open PAXI AI assistant'),
+                      ),
+                      const SizedBox(height: 8),
                       OutlinedButton.icon(
                         onPressed: () {
                           final client = ref.read(supabaseClientProvider);
