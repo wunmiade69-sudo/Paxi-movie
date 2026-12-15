@@ -58,7 +58,9 @@ jobs:
           # version requested by Flutter before Gradle configures the app.
           for attempt in 1 2 3; do
             echo "Installing Android NDK $ndk_version (attempt $attempt/3)"
+            set +o pipefail
             yes | "$sdkmanager" --licenses >/dev/null
+            set -o pipefail
             if "$sdkmanager" --install "ndk;$ndk_version" && \
                [ -f "$sdk_root/ndk/$ndk_version/source.properties" ]; then
               echo "Android NDK $ndk_version is ready."
