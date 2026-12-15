@@ -18,13 +18,13 @@ void main() {
 
   test('lists only supported video files newest first', () async {
     final older = File(
-      directory.path + Platform.pathSeparator + 'older.mp4',
+      '${directory.path}${Platform.pathSeparator}older.mp4',
     );
     final newer = File(
-      directory.path + Platform.pathSeparator + 'newer.mkv',
+      '${directory.path}${Platform.pathSeparator}newer.mkv',
     );
     final ignored = File(
-      directory.path + Platform.pathSeparator + 'notes.txt',
+      '${directory.path}${Platform.pathSeparator}notes.txt',
     );
 
     await older.writeAsBytes(<int>[1, 2, 3]);
@@ -52,7 +52,7 @@ void main() {
 
   test('removing an imported video only targets the private library', () async {
     final localFile = File(
-      directory.path + Platform.pathSeparator + 'local.mp4',
+      '${directory.path}${Platform.pathSeparator}local.mp4',
     );
     await localFile.writeAsBytes(<int>[8, 9, 10]);
     final video = PaxiLocalVideo(
@@ -75,7 +75,7 @@ void main() {
       }
     });
     final outsideFile = File(
-      outside.path + Platform.pathSeparator + 'do-not-delete.mp4',
+      '${outside.path}${Platform.pathSeparator}do-not-delete.mp4',
     );
     await outsideFile.writeAsBytes(<int>[1, 2, 3]);
 

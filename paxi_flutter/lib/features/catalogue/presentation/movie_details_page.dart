@@ -924,9 +924,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       if (mounted) {
         setState(() => _switching = false);
         _showPlayerMessage(
-          'Could not play ' +
-              widget.localQueue[index].title +
-              '. The file may be unsupported.',
+          'Could not play ${widget.localQueue[index].title}. The file may be unsupported.',
         );
       }
     }
@@ -1118,9 +1116,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
 
   Widget _buildBottomControls() {
     final value = _controller.value;
-    final queuePosition = (_activeQueueIndex + 1).toString() +
-        ' / ' +
-        _queueLength.toString();
+    final queuePosition = '${_activeQueueIndex + 1} / $_queueLength';
     return Positioned(
       left: 8,
       right: 8,

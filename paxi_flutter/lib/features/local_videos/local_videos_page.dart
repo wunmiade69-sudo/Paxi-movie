@@ -94,10 +94,8 @@ class _LocalVideosPageState extends State<LocalVideosPage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Remove video from PAXI?'),
         content: Text(
-          '“' +
-              video.title +
-              '” will be removed from PAXI’s private local library. '
-                  'The original video on your device will not be deleted.',
+          '“${video.title}” will be removed from PAXI’s private local library. '
+          'The original video on your device will not be deleted.',
         ),
         actions: [
           TextButton(
@@ -111,7 +109,9 @@ class _LocalVideosPageState extends State<LocalVideosPage> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true) {
+      return;
+    }
     try {
       await _repository.removeFromPaxi(video);
       await _loadVideos();

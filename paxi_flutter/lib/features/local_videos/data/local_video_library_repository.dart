@@ -68,11 +68,9 @@ class LocalVideoLibraryRepository {
     final provided = _providedDirectory;
     final directory = provided ??
         Directory(
-          (await getApplicationSupportDirectory()).path +
-              Platform.pathSeparator +
-              'PaxiMovie' +
-              Platform.pathSeparator +
-              'LocalVideos',
+          '${(await getApplicationSupportDirectory()).path}'
+          '${Platform.pathSeparator}PaxiMovie'
+          '${Platform.pathSeparator}LocalVideos',
         );
     if (!await directory.exists()) {
       await directory.create(recursive: true);
@@ -137,12 +135,8 @@ class LocalVideoLibraryRepository {
         '_',
       );
       final uniqueName =
-          DateTime.now().microsecondsSinceEpoch.toString() +
-              '_' +
-              safeName;
-      final destination = File(
-        directory.path + Platform.pathSeparator + uniqueName,
-      );
+          '${DateTime.now().microsecondsSinceEpoch}_$safeName';
+      final destination = File('${directory.path}${Platform.pathSeparator}$uniqueName');
       IOSink? sink;
 
       try {
