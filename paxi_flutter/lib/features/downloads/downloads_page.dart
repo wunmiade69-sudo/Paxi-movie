@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -94,6 +96,12 @@ class _LocalVideosTab extends StatefulWidget {
 class _LocalVideosTabState extends State<_LocalVideosTab>
     with WidgetsBindingObserver {
   static const _pageSize = 48;
+  static const _permissionRequestOption = PermissionRequestOption(
+    androidPermission: AndroidPermission(
+      type: RequestType.video,
+      mediaLocation: false,
+    ),
+  );
 
   final ScrollController _scrollController = ScrollController();
   final List<AssetEntity> _videos = [];
@@ -148,8 +156,12 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
 
     try {
       final PermissionState permission = requestPermission
-          ? await PhotoManager.requestPermissionExtend()
-          : await PhotoManager.getPermissionState();
+          ? await PhotoManager.requestPermissionExtend(
+              requestOption: _permissionRequestOption,
+            )
+          : await PhotoManager.getPermissionState(
+              requestOption: _permissionRequestOption,
+            );
 
       if (!mounted) return;
       if (!permission.isAuth && !permission.hasAccess) {
@@ -274,7 +286,9 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
         MaterialPageRoute(
           builder: (_) => PaxiVideoPlayerPage(
             localFile: file,
-            title: asset.title.isNotEmpty ? asset.title : 'On-device video',
+            title: (asset.title?.trim().isNotEmpty ?? false)
+              ? asset.title!.trim()
+              : 'On-device video',
             isPreview: false,
           ),
         ),
@@ -297,7 +311,7 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
     final h = duration.inHours;
     final m = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return h > 0 ? h.toString() + ':' + m + ':' + s : m + ':' + s;
+    return h > 0 ? '$h:$m:$s' : '$m:$s';
   }
 
   Widget _buildPermissionState(BuildContext context) {
@@ -351,6 +365,10 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
   }
 
   Widget _buildVideoTile(AssetEntity asset) {
+    final assetTitle = asset.title?.trim();
+    final displayTitle = assetTitle != null && assetTitle.isNotEmpty
+        ? assetTitle
+        : 'Video';
     return InkWell(
       borderRadius: BorderRadius.circular(13),
       onTap: () => _playVideo(asset),
@@ -414,7 +432,7 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    asset.title.isNotEmpty ? asset.title : 'Video',
+                    displayTitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
