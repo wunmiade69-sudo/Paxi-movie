@@ -1216,7 +1216,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: PaxiColors.surface,
+        backgroundColor: PaxiColors.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text('Share PAXI Movie'),
         content: SingleChildScrollView(
