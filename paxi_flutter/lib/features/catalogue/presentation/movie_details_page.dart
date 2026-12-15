@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -720,8 +721,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                       style: TextStyle(color: Colors.white),
                     );
                   }
-                  return Stack(
-                    alignment: Alignment.center,
+                  return SizedBox.expand(
+                    child: Stack(
+                      alignment: Alignment.center,
                     children: [
                       Positioned.fill(
                         child: Center(
@@ -800,6 +802,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                         ),
                       ],
                     ],
+                  ),
                   );
                 },
               ),
