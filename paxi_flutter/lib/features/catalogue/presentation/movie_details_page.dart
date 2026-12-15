@@ -853,7 +853,8 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
 
   void _handleVerticalDragStart(DragStartDetails details, Size size) {
     if (_locked || size.width <= 0 || size.height <= 0) return;
-    _dragAdjustingVolume = details.localPosition.dx < size.width / 2;
+    _dragAdjustingVolume = !Platform.isAndroid ||
+        details.localPosition.dx < size.width / 2;
     _hideControlsTimer?.cancel();
     setState(() => _controlsVisible = true);
     _showLevelFeedback(
