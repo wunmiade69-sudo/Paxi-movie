@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
+import 'package:screen_brightness/screen_brightness.dart';
 
 import '../../../core/theme/paxi_theme.dart';
 import '../../../core/widgets/paxi_components.dart';
@@ -476,7 +478,13 @@ class PaxiVideoPlayerPage extends StatefulWidget {
 class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   late final VideoPlayerController _controller;
   Future<void>? _initialization;
+  Timer? _controlsTimer;
   String? _error;
+  double _volume = 1;
+  double _brightness = 1;
+  bool _brightnessAvailable = true;
+  bool _brightnessChanged = false;
+  bool _controlsVisible = true;
 
   @override
   void initState() {
@@ -484,29 +492,204 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     _controller = widget.localFile != null
         ? VideoPlayerController.file(widget.localFile!)
         : VideoPlayerController.networkUrl(Uri.parse(widget.media!.url));
-    _initialization = _controller.initialize().then((_) {
+
+    _initialization = _controller.initialize().then((_) async {
       if (mounted) {
         setState(() {});
       }
-      return _controller.play();
+      await _controller.play();
+      _scheduleControlsHide();
     }).catchError((Object error) {
       if (mounted) {
-        setState(() => _error = widget.localFile != null
-            ? 'This saved video could not be opened. The file may be damaged.'
-            : 'This video could not be played. Check your connection and try again.');
+        setState(() {
+          _error = widget.localFile != null
+              ? 'This saved video could not be opened. The file may be damaged.'
+              : 'This video could not be played. Check your connection and try again.';
+        });
       }
     });
+
+    unawaited(_loadBrightness());
+  }
+
+  Future<void> _loadBrightness() async {
+    try {
+      final current = await ScreenBrightness.instance.application;
+      if (mounted) {
+        setState(() {
+          _brightness = current.clamp(0.05, 1.0).toDouble();
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _brightnessAvailable = false);
+      }
+    }
+  }
+
+  void _scheduleControlsHide() {
+    _controlsTimer?.cancel();
+    if (_controller.value.isPlaying) {
+      _controlsTimer = Timer(const Duration(seconds: 5), () {
+        if (mounted) {
+          setState(() => _controlsVisible = false);
+        }
+      });
+    }
+  }
+
+  void _showControls() {
+    if (!mounted) {
+      return;
+    }
+    if (!_controlsVisible) {
+      setState(() => _controlsVisible = true);
+    }
+    _scheduleControlsHide();
+  }
+
+  void _toggleControls() {
+    if (_controlsVisible) {
+      _controlsTimer?.cancel();
+      setState(() => _controlsVisible = false);
+    } else {
+      _showControls();
+    }
+  }
+
+  Future<void> _togglePlayback() async {
+    if (!_controller.value.isInitialized) {
+      return;
+    }
+    if (_controller.value.isPlaying) {
+      await _controller.pause();
+      _controlsTimer?.cancel();
+    } else {
+      await _controller.play();
+      _scheduleControlsHide();
+    }
+    if (mounted) {
+      setState(() => _controlsVisible = true);
+    }
+  }
+
+  Future<void> _setVolume(double value) async {
+    final next = value.clamp(0.0, 1.0).toDouble();
+    setState(() => _volume = next);
+    _showControls();
+    try {
+      await _controller.setVolume(next);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Video volume could not be changed.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _setBrightness(double value) async {
+    final next = value.clamp(0.05, 1.0).toDouble();
+    setState(() => _brightness = next);
+    _showControls();
+    try {
+      await ScreenBrightness.instance.setApplicationScreenBrightness(next);
+      _brightnessChanged = true;
+    } catch (_) {
+      if (mounted) {
+        setState(() => _brightnessAvailable = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Screen brightness control is unavailable on this device.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _restoreBrightness() async {
+    if (!_brightnessChanged) {
+      return;
+    }
+    try {
+      await ScreenBrightness.instance.resetApplicationScreenBrightness();
+    } catch (_) {
+      // The plugin also resets application brightness during its lifecycle
+      // cleanup. A cleanup failure must not interrupt player disposal.
+    }
   }
 
   @override
   void dispose() {
+    _controlsTimer?.cancel();
     _controller.dispose();
+    unawaited(_restoreBrightness());
     super.dispose();
   }
 
   String get _pageTitle => widget.isPreview
       ? 'Preview'
       : widget.media?.title ?? widget.title ?? 'Offline playback';
+
+  Widget _buildSideControl({
+    required IconData icon,
+    required String label,
+    required double value,
+    required double minimum,
+    required ValueChanged<double> onChanged,
+  }) {
+    return Container(
+      width: 56,
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white, size: 18),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          SizedBox(
+            width: 42,
+            height: 112,
+            child: RotatedBox(
+              quarterTurns: 3,
+              child: SizedBox(
+                width: 112,
+                height: 42,
+                child: Slider(
+                  value: value.clamp(minimum, 1.0).toDouble(),
+                  min: minimum,
+                  max: 1,
+                  activeColor: PaxiColors.gold,
+                  inactiveColor: Colors.white24,
+                  onChanged: onChanged,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${(value * 100).round()}%',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -517,32 +700,97 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
         child: _error != null
             ? Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+                child: Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white),
+                ),
               )
             : FutureBuilder<void>(
                 future: _initialization,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState != ConnectionState.done) {
-                    return const CircularProgressIndicator(color: PaxiColors.gold);
+                    return const CircularProgressIndicator(
+                      color: PaxiColors.gold,
+                    );
                   }
                   if (!_controller.value.isInitialized) {
-                    return const Text('Video is unavailable.', style: TextStyle(color: Colors.white));
+                    return const Text(
+                      'Video is unavailable.',
+                      style: TextStyle(color: Colors.white),
+                    );
                   }
-                  return GestureDetector(
-                    onTap: () => setState(() {
-                      _controller.value.isPlaying ? _controller.pause() : _controller.play();
-                    }),
-                    child: AspectRatio(
-                      aspectRatio: _controller.value.aspectRatio,
-                      child: Stack(alignment: Alignment.center, children: [
-                        VideoPlayer(_controller),
-                        if (!_controller.value.isPlaying)
-                          const Icon(Icons.play_circle_fill_rounded, size: 64, color: Colors.white),
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: Center(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _toggleControls,
+                            child: AspectRatio(
+                              aspectRatio: _controller.value.aspectRatio,
+                              child: VideoPlayer(_controller),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (_controlsVisible) ...[
+                        if (_brightnessAvailable)
+                          Positioned(
+                            left: 10,
+                            top: 0,
+                            bottom: 34,
+                            child: Center(
+                              child: _buildSideControl(
+                                icon: Icons.brightness_6_rounded,
+                                label: 'BRIGHT',
+                                value: _brightness,
+                                minimum: 0.05,
+                                onChanged: _setBrightness,
+                              ),
+                            ),
+                          ),
                         Positioned(
-                          left: 12, right: 12, bottom: 10,
+                          right: 10,
+                          top: 0,
+                          bottom: 34,
+                          child: Center(
+                            child: _buildSideControl(
+                              icon: _volume == 0
+                                  ? Icons.volume_off_rounded
+                                  : Icons.volume_up_rounded,
+                              label: 'VOLUME',
+                              value: _volume,
+                              minimum: 0,
+                              onChanged: _setVolume,
+                            ),
+                          ),
+                        ),
+                        Center(
+                          child: IconButton.filled(
+                            onPressed: _togglePlayback,
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.black.withValues(alpha: 0.68),
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(64, 64),
+                            ),
+                            iconSize: 36,
+                            icon: Icon(
+                              _controller.value.isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 72,
+                          right: 72,
+                          bottom: 18,
                           child: VideoProgressIndicator(
                             _controller,
                             allowScrubbing: true,
+                            padding: const EdgeInsets.symmetric(vertical: 8),
                             colors: const VideoProgressColors(
                               playedColor: PaxiColors.gold,
                               bufferedColor: Colors.white54,
@@ -550,24 +798,12 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                             ),
                           ),
                         ),
-                      ]),
-                    ),
+                      ],
+                    ],
                   );
                 },
               ),
       ),
     );
   }
-}
-
-class _InfoPill extends StatelessWidget {
-  const _InfoPill({required this.label});
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    decoration: BoxDecoration(color: PaxiColors.cardAlt, borderRadius: BorderRadius.circular(8)),
-    child: Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
-  );
 }
