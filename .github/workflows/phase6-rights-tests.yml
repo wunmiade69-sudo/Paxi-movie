@@ -64,7 +64,7 @@ jobs:
         run: deno check --config supabase/functions/ai-review-content-rights/deno.json supabase/functions/ai-review-content-rights/index.ts
 
       - name: Type-check admin AI assistant
-        run: deno check supabase/functions/admin-ai-assistant/index.ts
+        run: deno check --config supabase/functions/admin-ai-assistant/deno.json supabase/functions/admin-ai-assistant/index.ts
 
   flutter-check:
     name: Flutter analysis and tests
