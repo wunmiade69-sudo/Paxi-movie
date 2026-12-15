@@ -18,6 +18,8 @@ void main() {
         'is_featured': true,
         'poster_url': 'https://cdn.example.com/poster.jpg',
         'backdrop_url': null,
+        'poster_asset_id': 'poster-asset-1',
+        'backdrop_asset_id': 'backdrop-asset-1',
         'download_price_kobo': 0,
         'download_currency': 'NGN',
         'preview_asset_id': 'preview-asset-1',
@@ -29,6 +31,8 @@ void main() {
       expect(movie.rating, 8.5);
       expect(movie.isFeatured, isTrue);
       expect(movie.posterUrl, 'https://cdn.example.com/poster.jpg');
+      expect(movie.posterAssetId, 'poster-asset-1');
+      expect(movie.backdropAssetId, 'backdrop-asset-1');
       expect(movie.accessLabel, 'Free');
       expect(movie.previewAssetId, 'preview-asset-1');
     });
