@@ -1,9 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:cross_file/cross_file.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../core/theme/paxi_theme.dart';
@@ -14,6 +19,7 @@ import '../data/movie_repository.dart';
 import '../../local_videos/data/local_video_library_repository.dart';
 import '../domain/movie.dart';
 import '../../../app/app_providers.dart';
+import '../../../core/routing/paxi_movie_links.dart';
 
 class MovieDetailsPage extends ConsumerStatefulWidget {
   const MovieDetailsPage({required this.movie, super.key});
@@ -426,11 +432,225 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+
+  Future<void> _shareMovieLink(Uri shareUri) async {
+    try {
+      final renderBox = context.findRenderObject() as RenderBox?;
+      await SharePlus.instance.share(
+        ShareParams(
+          title: 'PAXI Movie',
+          text: 'Watch ${widget.movie.title} on PAXI Movie.\\n$shareUri',
+          sharePositionOrigin: renderBox == null
+              ? null
+              : renderBox.localToGlobal(Offset.zero) & renderBox.size,
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        _showMessage('The movie link could not be shared: $error');
+      }
+    }
+  }
+
+  Future<void> _shareMovieQr(Uri shareUri) async {
+    try {
+      final painter = QrPainter(
+        data: shareUri.toString(),
+        version: QrVersions.auto,
+        errorCorrectionLevel: QrErrorCorrectLevel.H,
+      );
+      final imageData = await painter.toImageData(
+        1024,
+        format: ui.ImageByteFormat.png,
+      );
+      if (imageData == null) {
+        throw StateError('The QR code image could not be generated.');
+      }
+
+      final temporaryDirectory = await getTemporaryDirectory();
+      final safeSlug = widget.movie.slug.replaceAll(
+        RegExp(r'[^a-zA-Z0-9_-]'),
+        '_',
+      );
+      final fileName = 'paxi-movie-$safeSlug-qr.png';
+      final qrFile = File('${temporaryDirectory.path}/$fileName');
+      await qrFile.writeAsBytes(
+        imageData.buffer.asUint8List(
+          imageData.offsetInBytes,
+          imageData.lengthInBytes,
+        ),
+        flush: true,
+      );
+
+      if (!mounted) return;
+      final renderBox = context.findRenderObject() as RenderBox?;
+      await SharePlus.instance.share(
+        ShareParams(
+          title: 'PAXI Movie QR code',
+          text: 'Scan this QR code to open ${widget.movie.title} in PAXI Movie.\\n$shareUri',
+          files: <XFile>[XFile(qrFile.path)],
+          fileNameOverrides: <String>['paxi-movie-qr.png'],
+          sharePositionOrigin: renderBox == null
+              ? null
+              : renderBox.localToGlobal(Offset.zero) & renderBox.size,
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        _showMessage('The QR code could not be shared: $error');
+      }
+    }
+  }
+
+  Future<void> _showShareOptions() async {
+    final movie = widget.movie;
+    final shareUri = buildPaxiMovieShareUri(movie.slug);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final textTheme = Theme.of(sheetContext).textTheme;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Share movie',
+                style: textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                movie.title,
+                textAlign: TextAlign.center,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: PaxiColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: QrImageView(
+                  data: shareUri.toString(),
+                  version: QrVersions.auto,
+                  size: 210,
+                  backgroundColor: Colors.white,
+                  errorCorrectionLevel: QrErrorCorrectLevel.H,
+                  semanticsLabel:
+                      'QR code to open ${movie.title} in PAXI Movie',
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Scan to open this title in PAXI Movie',
+                style: TextStyle(
+                  color: PaxiColors.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SelectableText(
+                shareUri.toString(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: shareUri.toString()),
+                        );
+                        if (!mounted) return;
+                        Navigator.of(sheetContext).pop();
+                        _showMessage('PAXI Movie link copied.');
+                      },
+                      icon: const Icon(Icons.copy_rounded),
+                      label: const Text('Copy link'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        unawaited(_shareMovieLink(shareUri));
+                      },
+                      icon: const Icon(Icons.share_rounded),
+                      label: const Text('Share link'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(_shareMovieQr(shareUri));
+                  },
+                  icon: const Icon(Icons.qr_code_2_rounded),
+                  label: const Text('Share QR code image'),
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'App link · opens on devices with PAXI Movie installed',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: PaxiColors.textTertiary,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final movie = widget.movie;
     return Scaffold(
-      appBar: AppBar(title: const Text('Movie details')),
+      appBar: AppBar(
+        title: const Text('Movie details'),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'More options',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (value) {
+              if (value == 'share') {
+                _showShareOptions();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem<String>(
+                value: 'share',
+                child: Row(
+                  children: [
+                    Icon(Icons.share_outlined),
+                    SizedBox(width: 12),
+                    Text('Share movie'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
         children: [
