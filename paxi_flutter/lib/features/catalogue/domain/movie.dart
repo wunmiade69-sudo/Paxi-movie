@@ -13,6 +13,8 @@ class Movie {
     this.country,
     this.posterUrl,
     this.backdropUrl,
+    this.posterAssetId,
+    this.backdropAssetId,
     this.downloadAssetId,
     this.previewAssetId,
     this.downloadPriceKobo = 0,
@@ -32,6 +34,8 @@ class Movie {
   final bool isFeatured;
   final String? posterUrl;
   final String? backdropUrl;
+  final String? posterAssetId;
+  final String? backdropAssetId;
   final String? downloadAssetId;
   final String? previewAssetId;
   final int downloadPriceKobo;
@@ -57,6 +61,8 @@ class Movie {
       isFeatured: map['is_featured'] == true,
       posterUrl: _safeHttpsUrl(map['poster_url']),
       backdropUrl: _safeHttpsUrl(map['backdrop_url']),
+      posterAssetId: map['poster_asset_id'] as String?,
+      backdropAssetId: map['backdrop_asset_id'] as String?,
       downloadAssetId: map['download_asset_id'] as String?,
       previewAssetId: map['preview_asset_id'] as String?,
       downloadPriceKobo: _asInt(map['download_price_kobo']) ?? 0,
