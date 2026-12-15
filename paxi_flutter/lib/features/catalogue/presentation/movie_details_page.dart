@@ -760,6 +760,13 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     _scheduleHideControls();
   }
 
+  int _playerIdOf(VideoPlayerController controller) {
+    // The upstream controller exposes this ID as testing-only. PAXI uses it
+    // solely to attach its Android audio effect to the matching player.
+    // ignore: invalid_use_of_visible_for_testing_member
+    return controller.playerId;
+  }
+
   Future<bool> _applyConfiguredVolume(
     VideoPlayerController controller, {
     bool showError = false,
@@ -780,7 +787,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
 
     int playerId;
     try {
-      playerId = (controller as dynamic).playerId as int;
+      playerId = _playerIdOf(controller);
     } catch (_) {
       _volume = 1.0;
       await controller.setVolume(1.0);
