@@ -263,6 +263,12 @@ String friendlyAuthError(
   String fallback = 'Something went wrong. Please try again.',
 }) {
   final message = error.toString().toLowerCase();
+  if (message.contains('incorrect or has expired') ||
+      message.contains('invalid token') ||
+      message.contains('otp_expired') ||
+      message.contains('token has expired')) {
+    return 'That code is incorrect or has expired. Check the newest email or request a fresh code.';
+  }
   if (message.contains('invalid login credentials') ||
       message.contains('email or password is incorrect')) {
     return 'Your email or password is incorrect. Check both and try again. Confirm your email if you just registered.';

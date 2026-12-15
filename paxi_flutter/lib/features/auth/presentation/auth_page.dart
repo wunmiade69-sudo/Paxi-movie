@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,7 +32,10 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   _AuthMode _mode = _AuthMode.signIn;
   _AuthStep _step = _AuthStep.credentials;
   bool _busy = false;
+  String _busyLabel = 'Please wait…';
   bool _passwordVisible = false;
+  Timer? _resendTimer;
+  int _resendSeconds = 0;
   String? _challengeId;
   String? _maskedEmail;
   String? _feedback;
@@ -48,6 +53,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _resendTimer?.cancel();
     _codeController.dispose();
     super.dispose();
   }
@@ -60,9 +66,28 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     });
   }
 
+  void _startResendCooldown() {
+    _resendTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _resendSeconds = 30);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendSeconds <= 1) {
+        timer.cancel();
+        setState(() => _resendSeconds = 0);
+      } else {
+        setState(() => _resendSeconds -= 1);
+      }
+    });
+  }
+
   Future<void> _run(
-    Future<void> Function(PaxiAuthRepository repository) action,
-  ) async {
+    Future<void> Function(PaxiAuthRepository repository) action, {
+    String busyLabel = 'Please wait…',
+  }) async {
     final repository = _repository;
     if (repository == null) {
       _message(
@@ -74,6 +99,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     if (_busy) return;
     setState(() {
       _busy = true;
+      _busyLabel = busyLabel;
       _feedback = null;
     });
     try {
@@ -105,6 +131,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
           _step = _AuthStep.signupCode;
           _codeController.clear();
         });
+        _startResendCooldown();
         _message(
           'We sent an email verification code to $_email. Enter the code from your inbox to activate your account.',
         );
@@ -125,6 +152,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
           _step = _AuthStep.deviceCode;
           _codeController.clear();
         });
+        _startResendCooldown();
         _message(
           'A new-device verification code has been sent to ${_maskedEmail!}. It expires in 10 minutes.',
         );
@@ -134,7 +162,9 @@ class _AuthPageState extends ConsumerState<AuthPage> {
       // previously trusted installation before indicating that no new code is needed.
       await repository.signInWithPassword(email: _email, password: password);
       await repository.ensureMyProfile();
-    });
+    }, busyLabel: _mode == _AuthMode.signUp
+        ? 'Creating your account…'
+        : 'Securing your sign-in…');
   }
 
   Future<void> _verifyEmailCode() async {
@@ -220,7 +250,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
           'Email address confirmed. Choose a new password for your PAXI account.',
         );
       }
-    });
+    }, busyLabel: 'Verifying your code…');
   }
 
   Future<void> _requestPasswordReset() async {
@@ -235,16 +265,20 @@ class _AuthPageState extends ConsumerState<AuthPage> {
         _step = _AuthStep.resetCode;
         _codeController.clear();
       });
+      _startResendCooldown();
       _message(
         'We sent a password recovery code to $_email. Enter the code from your email.',
       );
-    });
+    }, busyLabel: 'Preparing account recovery…');
   }
 
   Future<void> _resendCode() async {
+    if (_resendSeconds > 0 || _busy) return;
     await _run((repository) async {
       if (_step == _AuthStep.signupCode) {
         await repository.resendSignupEmailCode(_email);
+        _codeController.clear();
+        _startResendCooldown();
         _message(
           'A new email verification code has been sent. Use the newest email.',
         );
@@ -253,6 +287,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
       if (_step == _AuthStep.resetCode) {
         await repository.sendPasswordResetEmail(_email);
         _codeController.clear();
+        _startResendCooldown();
         _message(
           'A new password recovery code has been sent. Use the newest email.',
         );
@@ -278,11 +313,12 @@ class _AuthPageState extends ConsumerState<AuthPage> {
           _maskedEmail = challenge.maskedEmail ?? _email;
           _codeController.clear();
         });
+        _startResendCooldown();
         _message(
           'A fresh new-device verification code has been sent. The earlier code is no longer valid.',
         );
       }
-    });
+    }, busyLabel: 'Sending a new code…');
   }
 
   Future<void> _saveNewPassword() async {
@@ -308,11 +344,14 @@ class _AuthPageState extends ConsumerState<AuthPage> {
       _message(
         'Your password has been updated. Sign in with your new password.',
       );
-    });
+    }, busyLabel: 'Updating your password…');
   }
 
   void _switchMode(_AuthMode mode) {
+    _resendTimer?.cancel();
+    _resendTimer = null;
     setState(() {
+      _resendSeconds = 0;
       _mode = mode;
       _step = _AuthStep.credentials;
       _feedback = null;
@@ -324,7 +363,10 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   }
 
   void _backToSignIn() {
+    _resendTimer?.cancel();
+    _resendTimer = null;
     setState(() {
+      _resendSeconds = 0;
       _mode = _AuthMode.signIn;
       _step = _AuthStep.credentials;
       _feedback = null;
@@ -662,77 +704,163 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   Widget _buildCodeEntry() {
     final deviceCode = _step == _AuthStep.deviceCode;
     final label = deviceCode
-        ? 'New-device verification code'
+        ? 'Six-digit sign-in code'
         : _step == _AuthStep.signupCode
         ? 'Email verification code'
         : 'Password recovery code';
     final maxLength = deviceCode ? 6 : 10;
+    final recipient = deviceCode ? (_maskedEmail ?? _email) : _email;
+    final resendLabel = _resendSeconds > 0
+        ? 'Resend code in 00:${_resendSeconds.toString().padLeft(2, '0')}'
+        : 'Resend code';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PaxiSurface(
+          padding: const EdgeInsets.all(20),
           child: Column(
             children: [
-              const Icon(
-                Icons.mark_email_read_outlined,
-                color: PaxiColors.goldOnDark,
-                size: 34,
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: PaxiColors.gold.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: PaxiColors.gold.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Icon(
+                  deviceCode
+                      ? Icons.phonelink_lock_outlined
+                      : Icons.mark_email_read_outlined,
+                  color: PaxiColors.goldOnDark,
+                  size: 31,
+                ),
+              ),
+              const SizedBox(height: 14),
+              PaxiStatusChip(
+                label: deviceCode ? 'SECURE SIGN-IN' : 'EMAIL VERIFICATION',
+                icon: Icons.verified_user_outlined,
               ),
               const SizedBox(height: 12),
               Text(
-                'Check your inbox',
+                deviceCode ? 'Your password is confirmed' : 'Check your inbox',
                 style: Theme.of(context).textTheme.titleLarge,
+                textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 7),
               Text(
                 deviceCode
-                    ? 'A code was sent to ${_maskedEmail ?? 'your email'}.'
-                    : 'A code was sent to $_email.',
+                    ? 'We sent a one-time sign-in code to:'
+                    : 'We sent a verification code to:',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: PaxiColors.textSecondary,
                   height: 1.45,
                 ),
               ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: PaxiColors.background,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: PaxiColors.border),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.mail_outline_rounded,
+                      size: 18,
+                      color: PaxiColors.goldOnDark,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        recipient,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: PaxiColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                deviceCode
+                    ? 'The code expires in 10 minutes. Check Inbox, Spam or Promotions if you cannot find it.'
+                    : 'Check Inbox, Spam or Promotions if the email is not visible.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: PaxiColors.textTertiary,
+                  fontSize: 12,
+                  height: 1.45,
+                ),
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 22),
         _fieldLabel(label),
         TextField(
           controller: _codeController,
+          enabled: !_busy,
+          autofocus: true,
+          autofillHints: const [AutofillHints.oneTimeCode],
           keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.done,
           textAlign: TextAlign.center,
           maxLength: maxLength,
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(maxLength),
           ],
-          style: const TextStyle(
-            fontSize: 24,
+          style: TextStyle(
+            fontSize: deviceCode ? 28 : 24,
             fontWeight: FontWeight.w800,
-            letterSpacing: 7,
+            letterSpacing: deviceCode ? 11 : 7,
           ),
           decoration: InputDecoration(
-            hintText: deviceCode ? '000000' : 'Enter your code',
+            hintText: deviceCode ? '• • • • • •' : 'Enter your code',
             counterText: '',
+            filled: true,
+            fillColor: PaxiColors.card,
+            contentPadding: const EdgeInsets.symmetric(
+              vertical: 17,
+              horizontal: 14,
+            ),
           ),
           onSubmitted: (_) => _verifyEmailCode(),
         ),
         const SizedBox(height: 18),
-        _primaryButton('Verify code', _verifyEmailCode),
-        const SizedBox(height: 6),
+        _primaryButton(
+          deviceCode ? 'Verify and continue' : 'Verify code',
+          _verifyEmailCode,
+        ),
+        const SizedBox(height: 8),
         TextButton(
-          onPressed: _busy ? null : _resendCode,
-          child: const Text('Resend code'),
+          onPressed: _busy || _resendSeconds > 0 ? null : _resendCode,
+          child: Text(resendLabel),
         ),
         TextButton(
           onPressed: _busy ? null : _backToSignIn,
-          child: const Text('Back to sign in'),
+          child: Text(
+            deviceCode ? 'Use a different account' : 'Back to sign in',
+          ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         const Text(
-          'Never share an account or device verification code with anyone. PAXI support will never ask you for it.',
+          'Never share this code with anyone. PAXI support will never ask you for it.',
           textAlign: TextAlign.center,
           style: TextStyle(
             color: PaxiColors.textTertiary,
@@ -797,13 +925,27 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     child: FilledButton(
       onPressed: _busy ? null : onPressed,
       child: _busy
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Color(0xFF15120A),
-              ),
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Color(0xFF15120A),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    _busyLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             )
           : Text(text),
     ),

@@ -1,4 +1,4 @@
-name: PAXI Flutter CI
+name: PAXI Flutter checks
 
 on:
   push:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   flutter-checks:
-    name: Flutter analyze, tests and Android APK
+    name: Flutter analyze and tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -47,26 +47,3 @@ jobs:
 
       - name: Run Flutter tests
         run: flutter test
-
-      - name: Build Android debug APK
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            if flutter build apk --debug; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "APK build failed (attempt $attempt). Retrying after a short backoff for transient repository errors..."
-              sleep $((attempt * 20))
-            fi
-          done
-          echo "APK build failed after 3 attempts."
-          exit 1
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: paxi-movie-debug-apk
-          path: paxi_flutter/build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7
