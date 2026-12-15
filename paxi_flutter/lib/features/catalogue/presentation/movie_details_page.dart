@@ -839,7 +839,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       _showPlayerMessage('Video volume could not be changed.');
     }
     if (!mounted) return;
-    _showLevelFeedback('Volume ${(normalized * 100).round()}%');
+    _showLevelFeedback('Volume ${(_volume * 100).round()}%');
     _scheduleHideControls();
   }
 
