@@ -25,6 +25,30 @@ class MovieRepository {
         .toList(growable: false);
   }
 
+  Future<Movie> getPublishedBySlug(String slug) async {
+    final normalizedSlug = slug.trim();
+    if (normalizedSlug.isEmpty) {
+      throw ArgumentError.value(slug, 'slug', 'must not be empty');
+    }
+
+    final row = await _client
+        .from('movies')
+        .select(
+          'id,title,slug,description,year,duration_seconds,rating,language,country,'
+          'is_premium,is_featured,poster_url,backdrop_url,download_asset_id,preview_asset_id,download_price_kobo,download_currency',
+        )
+        .eq('slug', normalizedSlug)
+        .eq('is_published', true)
+        .eq('status', 'published')
+        .maybeSingle();
+
+    if (row == null) {
+      throw StateError('This movie is not currently available in PAXI Movie.');
+    }
+
+    return Movie.fromMap(Map<String, dynamic>.from(row));
+  }
+
   Future<List<Movie>> searchPublished(String phrase, {int limit = 30}) async {
     final query = phrase.trim();
     if (query.isEmpty) return const [];
