@@ -33,7 +33,9 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
     super.initState();
     _commentController = TextEditingController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _loadSocial();
+      if (mounted) {
+        _loadSocial();
+      }
     });
   }
 
@@ -69,7 +71,9 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
         setState(() => _socialError = error.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
-      if (mounted) setState(() => _socialLoading = false);
+      if (mounted) {
+        setState(() => _socialLoading = false);
+      }
     }
   }
 
@@ -87,11 +91,17 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
         widget.movie.id,
         liked: !_socialSummary!.likedByUser,
       );
-      if (mounted) setState(() => _socialSummary = summary);
+      if (mounted) {
+        setState(() => _socialSummary = summary);
+      }
     } catch (error) {
-      if (mounted) _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      if (mounted) {
+        _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
-      if (mounted) setState(() => _socialBusy = false);
+      if (mounted) {
+        setState(() => _socialBusy = false);
+      }
     }
   }
 
@@ -118,11 +128,17 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
       await MovieSocialRepository(client).addComment(widget.movie.id, body);
       _commentController.clear();
       await _loadSocial(showLoading: false);
-      if (mounted) _showMessage('Your comment has been posted.');
+      if (mounted) {
+        _showMessage('Your comment has been posted.');
+      }
     } catch (error) {
-      if (mounted) _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      if (mounted) {
+        _showMessage(error.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
-      if (mounted) setState(() => _socialBusy = false);
+      if (mounted) {
+        setState(() => _socialBusy = false);
+      }
     }
   }
 
@@ -312,9 +328,13 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
         ),
       );
     } catch (error) {
-      if (mounted) _showMessage(error.toString());
+      if (mounted) {
+        _showMessage(error.toString());
+      }
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) {
+        setState(() => _working = false);
+      }
     }
   }
 
@@ -323,11 +343,17 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
     setState(() => _working = true);
     try {
       await ref.read(paxiDownloadManagerProvider).startDownload(widget.movie);
-      if (mounted) _showMessage('Download authorized and added to your background queue.');
+      if (mounted) {
+        _showMessage('Download authorized and added to your background queue.');
+      }
     } catch (error) {
-      if (mounted) _showMessage(error.toString());
+      if (mounted) {
+        _showMessage(error.toString());
+      }
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) {
+        setState(() => _working = false);
+      }
     }
   }
 
@@ -459,7 +485,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
         ? VideoPlayerController.file(widget.localFile!)
         : VideoPlayerController.networkUrl(Uri.parse(widget.media!.url));
     _initialization = _controller.initialize().then((_) {
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {});
+      }
       return _controller.play();
     }).catchError((Object error) {
       if (mounted) {
