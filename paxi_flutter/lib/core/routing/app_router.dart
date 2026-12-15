@@ -4,7 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/app_providers.dart';
 import '../../features/auth/presentation/auth_page.dart';
+import '../../features/catalogue/data/movie_repository.dart';
+import '../../features/catalogue/domain/movie.dart';
 import '../../features/catalogue/presentation/home_page.dart';
+import '../../features/catalogue/presentation/movie_details_page.dart';
 import '../../features/discover/discover_page.dart';
 import '../../features/downloads/downloads_page.dart';
 import '../../features/profile/profile_page.dart';
@@ -30,6 +33,15 @@ GoRouter buildAppRouter() {
                 path: '/',
                 name: 'home',
                 builder: (context, state) => const HomePage(),
+                routes: [
+                  GoRoute(
+                    path: 'movie/:slug',
+                    name: 'shared-movie',
+                    builder: (context, state) => _SharedMovieRoutePage(
+                      slug: state.pathParameters['slug'] ?? '',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -121,6 +133,88 @@ class PaxiNavigationShell extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+class _SharedMovieRoutePage extends ConsumerStatefulWidget {
+  const _SharedMovieRoutePage({required this.slug});
+
+  final String slug;
+
+  @override
+  ConsumerState<_SharedMovieRoutePage> createState() =>
+      _SharedMovieRoutePageState();
+}
+
+class _SharedMovieRoutePageState
+    extends ConsumerState<_SharedMovieRoutePage> {
+  late Future<Movie> _movieFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _movieFuture = _loadMovie();
+  }
+
+  Future<Movie> _loadMovie() async {
+    final client = ref.read(supabaseClientProvider);
+    if (client == null || client.auth.currentSession == null) {
+      throw StateError('Sign in to open this shared PAXI Movie title.');
+    }
+    return MovieRepository(client).getPublishedBySlug(widget.slug);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Movie>(
+      future: _movieFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Opening movie')),
+            body: const Center(
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
+
+        if (snapshot.hasError || !snapshot.hasData) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Movie unavailable')),
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.movie_filter_outlined, size: 44),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'This shared title could not be opened. It may have been unpublished or the link may be invalid.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () {
+                        setState(() => _movieFuture = _loadMovie());
+                      },
+                      child: const Text('Try again'),
+                    ),
+                    TextButton(
+                      onPressed: () => context.go('/'),
+                      child: const Text('Back to PAXI Movie'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        return MovieDetailsPage(movie: snapshot.data!);
+      },
     );
   }
 }
