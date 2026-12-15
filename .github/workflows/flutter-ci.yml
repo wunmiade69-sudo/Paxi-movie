@@ -49,7 +49,19 @@ jobs:
         run: flutter test
 
       - name: Build Android debug APK
-        run: flutter build apk --debug
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --debug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "APK build failed (attempt $attempt). Retrying after a short backoff for transient repository errors..."
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "APK build failed after 3 attempts."
+          exit 1
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
