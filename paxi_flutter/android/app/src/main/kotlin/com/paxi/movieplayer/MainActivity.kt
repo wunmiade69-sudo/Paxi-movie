@@ -2,19 +2,20 @@ package com.paxi.movieplayer
 
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.audiofx.AudioEffect
 import android.media.audiofx.LoudnessEnhancer
-import android.util.LongSparseArray
 import android.os.Handler
 import android.os.Looper
+import android.util.LongSparseArray
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugins.videoplayer.VideoPlayerPlugin
 import java.io.ByteArrayOutputStream
-import kotlin.math.roundToInt
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 class MainActivity : FlutterActivity() {
     private val playerControlsChannel = "com.paxi.movie/player_controls"
@@ -220,7 +221,12 @@ class MainActivity : FlutterActivity() {
         }
         try {
             enhancer.setTargetGain(targetGainMb)
-            enhancer.setEnabled(true)
+            val enableStatus = enhancer.setEnabled(true)
+            if (enableStatus != AudioEffect.SUCCESS) {
+                throw IllegalStateException(
+                    "Android rejected the audio enhancement effect (status $enableStatus)."
+                )
+            }
         } catch (error: Exception) {
             audioEnhancers.remove(playerId)?.release()
             throw error
