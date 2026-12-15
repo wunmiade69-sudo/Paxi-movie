@@ -16,6 +16,7 @@ on:
       - "supabase/functions/authorize-preview/**"
       - "supabase/functions/manage-content-rights/**"
       - "supabase/functions/admin-ai-assistant/**"
+      - "supabase/functions/resolve-movie-artwork/**"
       - "supabase/functions/ai-review-content-rights/**"
       - "paxi_flutter/**"
       - ".github/workflows/phase6-rights-tests.yml"
@@ -65,6 +66,9 @@ jobs:
 
       - name: Type-check admin AI assistant
         run: deno check --config supabase/functions/admin-ai-assistant/deno.json supabase/functions/admin-ai-assistant/index.ts
+
+      - name: Type-check movie artwork resolver
+        run: deno check --config supabase/functions/resolve-movie-artwork/deno.json supabase/functions/resolve-movie-artwork/index.ts
 
   flutter-check:
     name: Flutter analysis and tests
