@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:photo_manager/photo_manager.dart';
 
 import '../../app/app_providers.dart';
 import '../../core/theme/paxi_theme.dart';
@@ -84,18 +84,6 @@ class _DownloadsTab extends ConsumerWidget {
   }
 }
 
-class _LocalVideoEntry {
-  const _LocalVideoEntry({
-    required this.name,
-    required this.file,
-    required this.bytes,
-  });
-
-  final String name;
-  final File file;
-  final int bytes;
-}
-
 class _LocalVideosTab extends StatefulWidget {
   const _LocalVideosTab();
 
@@ -103,179 +91,452 @@ class _LocalVideosTab extends StatefulWidget {
   State<_LocalVideosTab> createState() => _LocalVideosTabState();
 }
 
-class _LocalVideosTabState extends State<_LocalVideosTab> {
-  final List<_LocalVideoEntry> _videos = [];
-  bool _picking = false;
+class _LocalVideosTabState extends State<_LocalVideosTab>
+    with WidgetsBindingObserver {
+  static const _pageSize = 48;
+
+  final ScrollController _scrollController = ScrollController();
+  final List<AssetEntity> _videos = [];
+  AssetPathEntity? _allVideos;
+  int _page = 0;
+  int _totalCount = 0;
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  bool _hasPermission = false;
+  bool _limitedAccess = false;
   String? _error;
 
-  Future<void> _pickVideos() async {
-    if (_picking) { return; }
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_handleScroll);
+    unawaited(_loadGallery(requestPermission: true));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _scrollController
+      ..removeListener(_handleScroll)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _hasPermission) {
+      unawaited(_loadGallery(requestPermission: false));
+    }
+  }
+
+  void _handleScroll() {
+    if (!_scrollController.hasClients || !_hasMore || _loadingMore) return;
+    final position = _scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - 480) {
+      unawaited(_loadNextPage());
+    }
+  }
+
+  Future<void> _loadGallery({required bool requestPermission}) async {
+    if (!mounted || _loadingMore) return;
     setState(() {
-      _picking = true;
+      _loading = true;
       _error = null;
     });
 
     try {
-      final selected = await FilePicker.pickFiles(
-        dialogTitle: 'Choose videos from your device',
-        type: FileType.video,
-      );
-      if (!mounted || selected.isEmpty) { return; }
+      final PermissionState permission = requestPermission
+          ? await PhotoManager.requestPermissionExtend()
+          : await PhotoManager.getPermissionState();
 
-      final knownPaths = _videos.map((entry) => entry.file.path).toSet();
-      final added = <_LocalVideoEntry>[];
-      var unavailableCount = 0;
-
-      for (final picked in selected) {
-        final path = picked.path;
-        if (path == null || path.isEmpty) {
-          unavailableCount++;
-          continue;
-        }
-        final file = File(path);
-        if (!await file.exists()) {
-          unavailableCount++;
-          continue;
-        }
-        if (knownPaths.contains(file.path) ||
-            added.any((entry) => entry.file.path == file.path)) {
-          continue;
-        }
-        final bytes = await file.length();
-        added.add(_LocalVideoEntry(name: picked.name, file: file, bytes: bytes));
+      if (!mounted) return;
+      if (!permission.isAuth && !permission.hasAccess) {
+        setState(() {
+          _hasPermission = false;
+          _limitedAccess = false;
+          _loading = false;
+          _videos.clear();
+          _totalCount = 0;
+          _hasMore = false;
+        });
+        return;
       }
 
-      if (!mounted) { return; }
+      final paths = await PhotoManager.getAssetPathList(
+        type: RequestType.video,
+        onlyAll: true,
+      );
+
+      if (!mounted) return;
+      if (paths.isEmpty) {
+        setState(() {
+          _hasPermission = true;
+          _limitedAccess = !permission.isAuth;
+          _allVideos = null;
+          _videos.clear();
+          _totalCount = 0;
+          _hasMore = false;
+          _loading = false;
+        });
+        return;
+      }
+
+      final allVideos = paths.first;
+      final total = await allVideos.assetCountAsync;
+      final firstPage = await allVideos.getAssetListPaged(
+        page: 0,
+        size: _pageSize,
+      );
+
+      if (!mounted) return;
       setState(() {
-        _videos.addAll(added);
-        if (added.isEmpty && unavailableCount > 0) {
-          _error =
-              'Some selected videos could not be opened. Choose files stored locally on this device.';
-        }
+        _hasPermission = true;
+        _limitedAccess = !permission.isAuth;
+        _allVideos = allVideos;
+        _videos
+          ..clear()
+          ..addAll(firstPage);
+        _page = 1;
+        _totalCount = total;
+        _hasMore = _videos.length < total && firstPage.isNotEmpty;
+        _loading = false;
       });
     } catch (error) {
       if (mounted) {
-        setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
+        setState(() {
+          _error = 'PAXI could not read the device video library. Check media access and try again.';
+          _loading = false;
+        });
       }
-    } finally {
-      if (mounted) { setState(() => _picking = false); }
     }
   }
 
-  Future<void> _playVideo(_LocalVideoEntry video) async {
-    if (!await video.file.exists()) {
+  Future<void> _loadNextPage() async {
+    final path = _allVideos;
+    if (path == null || !_hasMore || _loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final nextPage = await path.getAssetListPaged(
+        page: _page,
+        size: _pageSize,
+      );
+      if (!mounted) return;
+      setState(() {
+        _videos.addAll(nextPage);
+        _page++;
+        _hasMore = _videos.length < _totalCount && nextPage.isNotEmpty;
+        _loadingMore = false;
+      });
+    } catch (_) {
       if (mounted) {
-        setState(() => _error =
-            'This video is no longer available at its saved location. Select it again.');
+        setState(() {
+          _loadingMore = false;
+          _error = 'More videos could not be loaded. Scroll to try again.';
+        });
       }
-      return;
     }
-    if (!mounted) { return; }
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => PaxiVideoPlayerPage(
-          localFile: video.file,
-          title: video.name,
-          isPreview: false,
+  }
+
+  Future<void> _manageLimitedAccess() async {
+    try {
+      await PhotoManager.presentLimited(type: RequestType.video);
+      await _loadGallery(requestPermission: false);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'The selected video access could not be updated.');
+      }
+    }
+  }
+
+  Future<void> _openSettings() async {
+    try {
+      await PhotoManager.openSetting();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'PAXI could not open the device permission settings.');
+      }
+    }
+  }
+
+  Future<void> _playVideo(AssetEntity asset) async {
+    try {
+      final file = await asset.file;
+      if (file == null || !await file.exists()) {
+        if (mounted) {
+          setState(() => _error = 'This video is not available locally. It may still be stored in cloud backup.');
+        }
+        return;
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PaxiVideoPlayerPage(
+            localFile: file,
+            title: asset.title.isNotEmpty ? asset.title : 'On-device video',
+            isPreview: false,
+          ),
+        ),
+      );
+      // photo_manager creates a temporary local copy for iOS library assets.
+      if (Platform.isIOS) {
+        try {
+          await file.delete();
+        } catch (_) {}
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'This video could not be opened by the PAXI player.');
+      }
+    }
+  }
+
+  String _formatDuration(int seconds) {
+    final duration = Duration(seconds: seconds);
+    final h = duration.inHours;
+    final m = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return h > 0 ? h.toString() + ':' + m + ':' + s : m + ':' + s;
+  }
+
+  Widget _buildPermissionState(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: PaxiSurface(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.video_library_outlined,
+                color: PaxiColors.goldOnDark,
+                size: 42,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Allow access to your videos',
+                style: Theme.of(context).textTheme.titleMedium,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'PAXI can automatically display the videos in your device gallery after you grant media access. It does not upload or copy your videos into PAXI.',
+                style: TextStyle(
+                  color: PaxiColors.textSecondary,
+                  height: 1.45,
+                  fontSize: 12,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => _loadGallery(requestPermission: true),
+                  icon: const Icon(Icons.perm_media_outlined),
+                  label: const Text('Grant video access'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _openSettings,
+                child: const Text('Open app settings'),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  String _formatBytes(int bytes) {
-    const mb = 1024 * 1024;
-    const gb = 1024 * mb;
-    if (bytes >= gb) { return '${(bytes / gb).toStringAsFixed(1)} GB'; }
-    if (bytes >= mb) { return '${(bytes / mb).toStringAsFixed(1)} MB'; }
-    return '${(bytes / 1024).toStringAsFixed(0)} KB';
+  Widget _buildVideoTile(AssetEntity asset) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(13),
+      onTap: () => _playVideo(asset),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(13),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FutureBuilder<Uint8List?>(
+              future: asset.thumbnailDataWithSize(
+                const ThumbnailSize(360, 240),
+              ),
+              builder: (context, snapshot) {
+                final bytes = snapshot.data;
+                if (bytes == null) {
+                  return Container(
+                    color: PaxiColors.cardAlt,
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.movie_outlined,
+                      color: PaxiColors.goldOnDark,
+                      size: 36,
+                    ),
+                  );
+                }
+                return Image.memory(bytes, fit: BoxFit.cover);
+              },
+            ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.82),
+                    ],
+                    stops: const [0.42, 1],
+                  ),
+                ),
+              ),
+            ),
+            const Center(
+              child: CircleAvatar(
+                radius: 22,
+                backgroundColor: Color(0x99000000),
+                child: Icon(
+                  Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 30,
+                ),
+              ),
+            ),
+            Positioned(
+              left: 9,
+              right: 8,
+              bottom: 9,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    asset.title.isNotEmpty ? asset.title : 'Video',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _formatDuration(asset.duration),
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 10,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    if (_loading) {
+      return const Center(
+        child: CircularProgressIndicator(color: PaxiColors.gold),
+      );
+    }
+    if (!_hasPermission) {
+      return _buildPermissionState(context);
+    }
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
           child: PaxiSurface(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.folder_special_rounded,
-                      color: PaxiColors.goldOnDark,
-                      size: 23,
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        'Videos on this device',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                    Text(
-                      '${_videos.length}',
-                      style: const TextStyle(
-                        color: PaxiColors.goldOnDark,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
+                const Icon(
+                  Icons.video_library_rounded,
+                  color: PaxiColors.goldOnDark,
+                  size: 22,
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Choose videos from your phone using the system file browser. PAXI only receives access to the files you select.',
-                  style: TextStyle(
-                    color: PaxiColors.textSecondary,
-                    height: 1.4,
-                    fontSize: 12,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Device video library',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        _limitedAccess
+                            ? 'Showing videos you allowed PAXI to access'
+                            : 'Your on-device videos, ready to play',
+                        style: const TextStyle(
+                          color: PaxiColors.textSecondary,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 13),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _picking ? null : _pickVideos,
-                    icon: _picking
-                        ? const SizedBox(
-                            height: 17,
-                            width: 17,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.video_library_outlined),
-                    label: Text(
-                      _picking ? 'Opening file browser…' : 'Browse local videos',
-                    ),
+                Text(
+                  _totalCount.toString(),
+                  style: const TextStyle(
+                    color: PaxiColors.goldOnDark,
+                    fontWeight: FontWeight.w800,
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh gallery',
+                  onPressed: () => _loadGallery(requestPermission: false),
+                  icon: const Icon(Icons.refresh_rounded),
                 ),
               ],
             ),
           ),
         ),
+        if (_limitedAccess)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _manageLimitedAccess,
+                icon: const Icon(Icons.photo_library_outlined, size: 17),
+                label: const Text('Manage selected videos'),
+              ),
+            ),
+          ),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Material(
-              color: colors.errorContainer,
+              color: Theme.of(context).colorScheme.errorContainer,
               borderRadius: BorderRadius.circular(12),
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(10),
                 child: Row(
                   children: [
-                    Icon(Icons.error_outline_rounded, color: colors.onErrorContainer),
-                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _error!,
-                        style: TextStyle(color: colors.onErrorContainer, fontSize: 12),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onErrorContainer,
+                          fontSize: 11,
+                        ),
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Dismiss',
+                      visualDensity: VisualDensity.compact,
                       onPressed: () => setState(() => _error = null),
-                      icon: Icon(Icons.close_rounded, color: colors.onErrorContainer),
+                      icon: const Icon(Icons.close_rounded, size: 18),
                     ),
                   ],
                 ),
@@ -286,72 +547,36 @@ class _LocalVideosTabState extends State<_LocalVideosTab> {
           child: _videos.isEmpty
               ? const PaxiEmptyState(
                   icon: Icons.video_collection_outlined,
-                  title: 'No local videos selected',
-                  message:
-                      'Tap Browse local videos to choose a video file supported by your device.',
+                  title: 'No videos found',
+                  message: 'Videos stored in your device gallery will appear here automatically.',
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                  itemCount: _videos.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+              : GridView.builder(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 22),
+                  itemCount: _videos.length + (_hasMore ? 1 : 0),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    childAspectRatio: 0.78,
+                  ),
                   itemBuilder: (context, index) {
-                    final video = _videos[index];
-                    return PaxiSurface(
-                      padding: const EdgeInsets.all(13),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 54,
-                            height: 64,
-                            decoration: BoxDecoration(
-                              color: PaxiColors.cardAlt,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(
-                              Icons.movie_creation_outlined,
-                              color: PaxiColors.goldOnDark,
-                              size: 27,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  video.name,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w800),
-                                ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  'On device • ${_formatBytes(video.bytes)}',
-                                  style: const TextStyle(
-                                    color: PaxiColors.textSecondary,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                FilledButton.tonalIcon(
-                                  onPressed: () => _playVideo(video),
-                                  icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                                  label: const Text('Play video'),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Remove from this list',
-                            onPressed: () => setState(() => _videos.removeAt(index)),
-                            icon: const Icon(Icons.remove_circle_outline_rounded),
-                          ),
-                        ],
-                      ),
-                    );
+                    if (index >= _videos.length) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: PaxiColors.gold,
+                        ),
+                      );
+                    }
+                    return _buildVideoTile(_videos[index]);
                   },
                 ),
         ),
+        if (_loadingMore)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: LinearProgressIndicator(color: PaxiColors.gold),
+          ),
       ],
     );
   }
