@@ -37,19 +37,29 @@ class _LocalVideosPageState extends State<LocalVideosPage> {
   }
 
   Future<void> _loadVideos() async {
-    if (mounted) setState(() => _loading = true);
+    if (mounted) {
+      setState(() => _loading = true);
+    }
     try {
       final videos = await _repository.loadVideos();
-      if (mounted) setState(() => _videos = videos);
+      if (mounted) {
+        setState(() => _videos = videos);
+      }
     } catch (_) {
-      if (mounted) _message('PAXI could not open its local video library.');
+      if (mounted) {
+        _message('PAXI could not open its local video library.');
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
   Future<void> _importVideos() async {
-    if (_importing) return;
+    if (_importing) {
+      return;
+    }
     setState(() {
       _importing = true;
       _importStatus = 'Choose videos from your device…';
@@ -63,7 +73,9 @@ class _LocalVideosPageState extends State<LocalVideosPage> {
         },
       );
       await _loadVideos();
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       if (result.imported.isEmpty && result.skippedNames.isEmpty) {
         setState(() => _importStatus = null);
         return;
@@ -115,9 +127,13 @@ class _LocalVideosPageState extends State<LocalVideosPage> {
     try {
       await _repository.removeFromPaxi(video);
       await _loadVideos();
-      if (mounted) _message('Video removed from PAXI. Original file untouched.');
+      if (mounted) {
+        _message('Video removed from PAXI. Original file untouched.');
+      }
     } catch (error) {
-      if (mounted) _message(error.toString());
+      if (mounted) {
+        _message(error.toString());
+      }
     }
   }
 
@@ -142,14 +158,18 @@ class _LocalVideosPageState extends State<LocalVideosPage> {
 
   List<PaxiLocalVideo> get _visibleVideos {
     final query = _query.trim().toLowerCase();
-    if (query.isEmpty) return _videos;
+    if (query.isEmpty) {
+      return _videos;
+    }
     return _videos
         .where((video) => video.title.toLowerCase().contains(query))
         .toList(growable: false);
   }
 
   String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024) {
+      return '$bytes B';
+    }
     final kb = bytes / 1024;
     if (kb < 1024) {
       final label = kb.toStringAsFixed(1);
@@ -535,7 +555,9 @@ class _LocalVideoCard extends StatelessWidget {
                           size: 20,
                         ),
                         onSelected: (value) {
-                          if (value == 'remove') onRemove();
+                          if (value == 'remove') {
+                            onRemove();
+                          }
                         },
                         itemBuilder: (context) => const [
                           PopupMenuItem<String>(
