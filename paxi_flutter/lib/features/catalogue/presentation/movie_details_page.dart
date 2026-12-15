@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:video_player/video_player.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
 import '../../../core/theme/paxi_theme.dart';
@@ -475,126 +477,136 @@ class PaxiVideoPlayerPage extends StatefulWidget {
   State<PaxiVideoPlayerPage> createState() => _PaxiVideoPlayerPageState();
 }
 
+enum _PlayerSideControl { brightness, volume }
+
 class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
-  late final VideoPlayerController _controller;
-  Future<void>? _initialization;
+  late final Player _player;
+  late final VideoController _videoController;
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
   Timer? _controlsTimer;
+  Timer? _sideHudTimer;
+
   String? _error;
-  double _volume = 1;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  Duration _seekPreview = Duration.zero;
+  double _volume = 100;
   double _brightness = 1;
+  double _gestureStartValue = 0;
+  double _horizontalDragTotal = 0;
+  double _doubleTapX = 0;
+  double _volumeMaximum = 100;
+  bool _isPlaying = false;
+  bool _isBuffering = true;
+  bool _isFullscreen = true;
+  bool _rotationLocked = false;
   bool _brightnessAvailable = true;
   bool _brightnessChanged = false;
   bool _controlsVisible = true;
+  bool _seeking = false;
+  _PlayerSideControl? _activeSideControl;
+  _PlayerSideControl? _gestureSideControl;
 
   @override
   void initState() {
     super.initState();
-    _controller = widget.localFile != null
-        ? VideoPlayerController.file(widget.localFile!)
-        : VideoPlayerController.networkUrl(Uri.parse(widget.media!.url));
+    _player = Player(
+      configuration: const PlayerConfiguration(
+        title: 'PAXI Movie',
+        bufferSize: 64 * 1024 * 1024,
+      ),
+    );
+    _videoController = VideoController(_player);
+    _listenToPlayer();
+    unawaited(_initializePlayer());
+    unawaited(_loadBrightness());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_applyFullscreen(true));
+    });
+  }
 
-    _initialization = _controller.initialize().then((_) async {
-      if (mounted) {
-        setState(() {});
+  void _listenToPlayer() {
+    _subscriptions.addAll([
+      _player.stream.position.listen((value) {
+        if (!mounted || _seeking) return;
+        setState(() => _position = value);
+      }),
+      _player.stream.duration.listen((value) {
+        if (mounted) setState(() => _duration = value);
+      }),
+      _player.stream.playing.listen((value) {
+        if (!mounted) return;
+        setState(() => _isPlaying = value);
+        if (value) {
+          _scheduleControlsHide();
+        } else {
+          _controlsTimer?.cancel();
+          setState(() => _controlsVisible = true);
+        }
+      }),
+      _player.stream.buffering.listen((value) {
+        if (mounted) setState(() => _isBuffering = value);
+      }),
+      _player.stream.error.listen((value) {
+        if (mounted && value.trim().isNotEmpty) {
+          setState(() => _error = 'Playback error: ' + value);
+        }
+      }),
+    ]);
+  }
+
+  Future<void> _initializePlayer() async {
+    try {
+      await _player.waitForPlayerInitialization;
+      final platformPlayer = _player.platform;
+      if (platformPlayer is NativePlayer) {
+        await platformPlayer.setProperty('volume-max', '300');
+        _volumeMaximum = 300;
+      } else {
+        _volumeMaximum = 100;
       }
-      await _controller.play();
-      _scheduleControlsHide();
-    }).catchError((Object error) {
+      await _player.setVolume(_volume);
+      final source = widget.localFile != null
+          ? Uri.file(widget.localFile!.path).toString()
+          : widget.media!.url;
+      await _player.open(Media(source));
+      if (mounted) {
+        setState(() {
+          _isBuffering = false;
+          _error = null;
+        });
+        _scheduleControlsHide();
+      }
+    } catch (_) {
       if (mounted) {
         setState(() {
           _error = widget.localFile != null
-              ? 'This saved video could not be opened. The file may be damaged.'
-              : 'This video could not be played. Check your connection and try again.';
+              ? 'This video could not be opened. Check that the file is still available and supported.'
+              : 'PAXI could not start this stream. Check your connection and try again.';
+          _isBuffering = false;
         });
       }
-    });
-
-    unawaited(_loadBrightness());
+    }
   }
 
   Future<void> _loadBrightness() async {
     try {
-      final current = await ScreenBrightness.instance.application;
+      final value = await ScreenBrightness.instance.application;
       if (mounted) {
-        setState(() {
-          _brightness = current.clamp(0.05, 1.0).toDouble();
-        });
+        setState(() => _brightness = value.clamp(0.05, 1.0).toDouble());
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => _brightnessAvailable = false);
-      }
-    }
-  }
-
-  void _scheduleControlsHide() {
-    _controlsTimer?.cancel();
-    if (_controller.value.isPlaying) {
-      _controlsTimer = Timer(const Duration(seconds: 5), () {
-        if (mounted) {
-          setState(() => _controlsVisible = false);
-        }
-      });
-    }
-  }
-
-  void _showControls() {
-    if (!mounted) {
-      return;
-    }
-    if (!_controlsVisible) {
-      setState(() => _controlsVisible = true);
-    }
-    _scheduleControlsHide();
-  }
-
-  void _toggleControls() {
-    if (_controlsVisible) {
-      _controlsTimer?.cancel();
-      setState(() => _controlsVisible = false);
-    } else {
-      _showControls();
-    }
-  }
-
-  Future<void> _togglePlayback() async {
-    if (!_controller.value.isInitialized) {
-      return;
-    }
-    if (_controller.value.isPlaying) {
-      await _controller.pause();
-      _controlsTimer?.cancel();
-    } else {
-      await _controller.play();
-      _scheduleControlsHide();
-    }
-    if (mounted) {
-      setState(() => _controlsVisible = true);
-    }
-  }
-
-  Future<void> _setVolume(double value) async {
-    final next = value.clamp(0.0, 1.0).toDouble();
-    setState(() => _volume = next);
-    _showControls();
-    try {
-      await _controller.setVolume(next);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Video volume could not be changed.')),
-        );
-      }
+      if (mounted) setState(() => _brightnessAvailable = false);
     }
   }
 
   Future<void> _setBrightness(double value) async {
     final next = value.clamp(0.05, 1.0).toDouble();
-    setState(() => _brightness = next);
-    _showControls();
+    if (mounted) setState(() => _brightness = next);
     try {
       await ScreenBrightness.instance.setApplicationScreenBrightness(next);
       _brightnessChanged = true;
+      _showSideControl(_PlayerSideControl.brightness);
     } catch (_) {
       if (mounted) {
         setState(() => _brightnessAvailable = false);
@@ -605,23 +617,352 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     }
   }
 
-  Future<void> _restoreBrightness() async {
-    if (!_brightnessChanged) {
-      return;
+  Future<void> _setVolume(double value) async {
+    final next = value.clamp(0.0, _volumeMaximum).toDouble();
+    if (mounted) setState(() => _volume = next);
+    try {
+      await _player.setVolume(next);
+      _showSideControl(_PlayerSideControl.volume);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Video volume could not be changed.')),
+        );
+      }
     }
+  }
+
+  Future<void> _restoreBrightness() async {
+    if (!_brightnessChanged) return;
     try {
       await ScreenBrightness.instance.resetApplicationScreenBrightness();
     } catch (_) {
-      // The plugin also resets application brightness during its lifecycle
-      // cleanup. A cleanup failure must not interrupt player disposal.
+      // Restore failure must not interrupt player cleanup.
     }
+  }
+
+  void _scheduleControlsHide() {
+    _controlsTimer?.cancel();
+    if (!_isPlaying || _activeSideControl != null) return;
+    _controlsTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted && _isPlaying && _activeSideControl == null) {
+        setState(() => _controlsVisible = false);
+      }
+    });
+  }
+
+  void _showMainControls() {
+    _sideHudTimer?.cancel();
+    setState(() {
+      _activeSideControl = null;
+      _controlsVisible = true;
+    });
+    _scheduleControlsHide();
+  }
+
+  void _toggleMainControls() {
+    if (_controlsVisible && _activeSideControl == null) {
+      _controlsTimer?.cancel();
+      setState(() => _controlsVisible = false);
+    } else {
+      _showMainControls();
+    }
+  }
+
+  void _showSideControl(_PlayerSideControl side) {
+    _controlsTimer?.cancel();
+    _sideHudTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _activeSideControl = side;
+      _controlsVisible = false;
+    });
+    _sideHudTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) {
+        setState(() => _activeSideControl = null);
+        _scheduleControlsHide();
+      }
+    });
+  }
+
+  Duration _boundedDuration(Duration value) {
+    if (value < Duration.zero) return Duration.zero;
+    if (_duration > Duration.zero && value > _duration) return _duration;
+    return value;
+  }
+
+  Future<void> _seekBy(int seconds) async {
+    final target = _boundedDuration(_position + Duration(seconds: seconds));
+    try {
+      await _player.seek(target);
+      if (mounted) {
+        setState(() {
+          _position = target;
+          _seekPreview = target;
+        });
+      }
+      _showMainControls();
+    } catch (_) {
+      // A seek can fail while a network source is still being prepared.
+    }
+  }
+
+  Future<void> _seekTo(Duration target) async {
+    final clamped = _boundedDuration(target);
+    try {
+      await _player.seek(clamped);
+      if (mounted) setState(() => _position = clamped);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This video cannot seek at the moment.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _togglePlayback() async {
+    try {
+      await _player.playOrPause();
+      _showMainControls();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Playback could not be changed.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _applyFullscreen(bool enabled) async {
+    if (!mounted) return;
+    setState(() => _isFullscreen = enabled);
+    if (enabled) {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+    await SystemChrome.setPreferredOrientations(
+      _rotationLocked
+          ? _lockedOrientations()
+          : const [
+              DeviceOrientation.portraitUp,
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ],
+    );
+    _showMainControls();
+  }
+
+  List<DeviceOrientation> _lockedOrientations() {
+    final orientation = MediaQuery.of(context).orientation;
+    return orientation == Orientation.portrait
+        ? const [DeviceOrientation.portraitUp]
+        : const [
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ];
+  }
+
+  Future<void> _toggleRotationLock() async {
+    final next = !_rotationLocked;
+    setState(() => _rotationLocked = next);
+    await SystemChrome.setPreferredOrientations(
+      next
+          ? _lockedOrientations()
+          : const [
+              DeviceOrientation.portraitUp,
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ],
+    );
+    _showMainControls();
+  }
+
+  void _handleTapUp(TapUpDetails details, double width) {
+    final fraction = details.localPosition.dx / width;
+    if (fraction <= 0.34) {
+      if (_brightnessAvailable) {
+        _showSideControl(_PlayerSideControl.brightness);
+      }
+    } else if (fraction >= 0.66) {
+      _showSideControl(_PlayerSideControl.volume);
+    } else {
+      _toggleMainControls();
+    }
+  }
+
+  void _handleDoubleTap() {
+    final width = MediaQuery.sizeOf(context).width;
+    final fraction = width <= 0 ? 0.5 : _doubleTapX / width;
+    if (fraction <= 0.34) {
+      _seekBy(-10);
+    } else {
+      _seekBy(10);
+    }
+  }
+
+  void _handleVerticalDragStart(DragStartDetails details, double width) {
+    final fraction = details.localPosition.dx / width;
+    _gestureSideControl = fraction <= 0.5
+        ? _PlayerSideControl.brightness
+        : _PlayerSideControl.volume;
+    _gestureStartValue = _gestureSideControl == _PlayerSideControl.brightness
+        ? _brightness
+        : _volume;
+    if (_gestureSideControl == _PlayerSideControl.brightness &&
+        !_brightnessAvailable) {
+      _gestureSideControl = null;
+      return;
+    }
+    _showSideControl(_gestureSideControl!);
+  }
+
+  void _handleVerticalDragUpdate(DragUpdateDetails details) {
+    final side = _gestureSideControl;
+    if (side == null) return;
+    const dragRange = 260.0;
+    final delta = -details.delta.dy / dragRange;
+    if (side == _PlayerSideControl.brightness) {
+      unawaited(_setBrightness(_gestureStartValue + delta));
+    } else {
+      unawaited(_setVolume(_gestureStartValue + delta * _volumeMaximum));
+    }
+  }
+
+  void _handleHorizontalDragStart(DragStartDetails details) {
+    _controlsTimer?.cancel();
+    _sideHudTimer?.cancel();
+    _horizontalDragTotal = 0;
+    _seekPreview = _position;
+    _seeking = true;
+    setState(() {
+      _activeSideControl = null;
+      _controlsVisible = true;
+    });
+  }
+
+  void _handleHorizontalDragUpdate(DragUpdateDetails details, double width) {
+    if (width <= 0 || _duration <= Duration.zero) return;
+    _horizontalDragTotal += details.delta.dx;
+    final deltaSeconds = (_horizontalDragTotal / width) * 120;
+    final raw = _position + Duration(milliseconds: (deltaSeconds * 1000).round());
+    setState(() => _seekPreview = _boundedDuration(raw));
+  }
+
+  Future<void> _handleHorizontalDragEnd() async {
+    final target = _seekPreview;
+    _seeking = false;
+    await _seekTo(target);
+    _scheduleControlsHide();
+  }
+
+  String _formatTime(Duration duration) {
+    final seconds = duration.inSeconds.clamp(0, 1 << 30);
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    final remaining = seconds % 60;
+    final mm = minutes.toString().padLeft(2, '0');
+    final ss = remaining.toString().padLeft(2, '0');
+    if (hours > 0) {
+      return hours.toString().padLeft(2, '0') + ':' + mm + ':' + ss;
+    }
+    return mm + ':' + ss;
+  }
+
+  Widget _buildSideControl(_PlayerSideControl side) {
+    final isBrightness = side == _PlayerSideControl.brightness;
+    final value = isBrightness ? _brightness : _volume;
+    final maximum = isBrightness ? 1.0 : _volumeMaximum;
+    final minimum = isBrightness ? 0.05 : 0.0;
+    return Container(
+      width: 66,
+      padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 5),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isBrightness
+                ? Icons.brightness_6_rounded
+                : value == 0
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_up_rounded,
+            color: Colors.white,
+            size: 20,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isBrightness ? 'BRIGHT' : 'VOLUME',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.35,
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: 44,
+            height: 130,
+            child: RotatedBox(
+              quarterTurns: 3,
+              child: SizedBox(
+                width: 130,
+                height: 44,
+                child: Slider(
+                  value: value.clamp(minimum, maximum).toDouble(),
+                  min: minimum,
+                  max: maximum,
+                  activeColor: PaxiColors.gold,
+                  inactiveColor: Colors.white30,
+                  onChanged: isBrightness ? _setBrightness : _setVolume,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            (value * 100).round().toString() + '%',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          if (!isBrightness && value > 100)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'BOOST',
+                style: TextStyle(
+                  color: PaxiColors.gold,
+                  fontSize: 8,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
   void dispose() {
     _controlsTimer?.cancel();
-    _controller.dispose();
+    _sideHudTimer?.cancel();
+    for (final subscription in _subscriptions) {
+      unawaited(subscription.cancel());
+    }
     unawaited(_restoreBrightness());
+    unawaited(_player.dispose());
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
     super.dispose();
   }
 
@@ -629,182 +970,340 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       ? 'Preview'
       : widget.media?.title ?? widget.title ?? 'Offline playback';
 
-  Widget _buildSideControl({
-    required IconData icon,
-    required String label,
-    required double value,
-    required double minimum,
-    required ValueChanged<double> onChanged,
-  }) {
-    return Container(
-      width: 56,
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white24),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: Colors.white, size: 18),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 4),
-          SizedBox(
-            width: 42,
-            height: 112,
-            child: RotatedBox(
-              quarterTurns: 3,
-              child: SizedBox(
-                width: 112,
-                height: 42,
-                child: Slider(
-                  value: value.clamp(minimum, 1.0).toDouble(),
-                  min: minimum,
-                  max: 1,
-                  activeColor: PaxiColors.gold,
-                  inactiveColor: Colors.white24,
-                  onChanged: onChanged,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${(value * 100).round()}%',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 10,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_pageTitle)),
       backgroundColor: Colors.black,
-      body: Center(
-        child: _error != null
-            ? Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white),
+      appBar: _isFullscreen
+          ? null
+          : AppBar(
+              title: Text(_pageTitle),
+              actions: [
+                IconButton(
+                  tooltip: _rotationLocked ? 'Unlock rotation' : 'Lock rotation',
+                  onPressed: _toggleRotationLock,
+                  icon: Icon(
+                    _rotationLocked
+                        ? Icons.screen_lock_rotation_rounded
+                        : Icons.screen_rotation_rounded,
+                  ),
                 ),
-              )
-            : FutureBuilder<void>(
-                future: _initialization,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const CircularProgressIndicator(
-                      color: PaxiColors.gold,
-                    );
-                  }
-                  if (!_controller.value.isInitialized) {
-                    return const Text(
-                      'Video is unavailable.',
-                      style: TextStyle(color: Colors.white),
-                    );
-                  }
-                  return SizedBox.expand(
-                    child: Stack(
-                      alignment: Alignment.center,
-                    children: [
-                      Positioned.fill(
-                        child: Center(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _toggleControls,
-                            child: AspectRatio(
-                              aspectRatio: _controller.value.aspectRatio,
-                              child: VideoPlayer(_controller),
-                            ),
-                          ),
+                IconButton(
+                  tooltip: 'Enter full screen',
+                  onPressed: () => _applyFullscreen(true),
+                  icon: const Icon(Icons.fullscreen_rounded),
+                ),
+              ],
+            ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Video(
+                controller: _videoController,
+                fit: BoxFit.contain,
+                fill: Colors.black,
+                controls: NoVideoControls,
+                wakelock: true,
+                pauseUponEnteringBackgroundMode: true,
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (details) => _handleTapUp(details, width),
+                onDoubleTapDown: (details) {
+                  _doubleTapX = details.localPosition.dx;
+                },
+                onDoubleTap: _handleDoubleTap,
+                onVerticalDragStart: (details) =>
+                    _handleVerticalDragStart(details, width),
+                onVerticalDragUpdate: _handleVerticalDragUpdate,
+                onVerticalDragEnd: (_) => _gestureSideControl = null,
+                onHorizontalDragStart: _handleHorizontalDragStart,
+                onHorizontalDragUpdate: (details) =>
+                    _handleHorizontalDragUpdate(details, width),
+                onHorizontalDragEnd: (_) =>
+                    unawaited(_handleHorizontalDragEnd()),
+                child: const SizedBox.expand(),
+              ),
+              if (_isBuffering)
+                const Center(
+                  child: CircularProgressIndicator(
+                    color: PaxiColors.gold,
+                    strokeWidth: 2.5,
+                  ),
+                ),
+              if (_error != null)
+                Center(
+                  child: Container(
+                    margin: const EdgeInsets.all(28),
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.82),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.play_disabled_rounded,
+                          color: Colors.white70,
+                          size: 34,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white, height: 1.45),
+                        ),
+                        const SizedBox(height: 14),
+                        OutlinedButton.icon(
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          label: const Text('Go back'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (_activeSideControl != null && _error == null)
+                Positioned(
+                  left: _activeSideControl == _PlayerSideControl.brightness ? 14 : null,
+                  right: _activeSideControl == _PlayerSideControl.volume ? 14 : null,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(child: _buildSideControl(_activeSideControl!)),
+                ),
+              if (_controlsVisible && _error == null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    ignoring: false,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.72),
+                            Colors.transparent,
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.82),
+                          ],
+                          stops: const [0, 0.28, 0.55, 1],
                         ),
                       ),
-                      if (_controlsVisible) ...[
-                        if (_brightnessAvailable)
-                          Positioned(
-                            left: 10,
-                            top: 0,
-                            bottom: 34,
-                            child: Center(
-                              child: _buildSideControl(
-                                icon: Icons.brightness_6_rounded,
-                                label: 'BRIGHT',
-                                value: _brightness,
-                                minimum: 0.05,
-                                onChanged: _setBrightness,
+                      child: Column(
+                        children: [
+                          SafeArea(
+                            bottom: false,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 3, 8, 0),
+                              child: Row(
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Back',
+                                    onPressed: () => Navigator.of(context).maybePop(),
+                                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      _pageTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: _rotationLocked ? 'Unlock rotation' : 'Lock rotation',
+                                    onPressed: _toggleRotationLock,
+                                    icon: Icon(
+                                      _rotationLocked
+                                          ? Icons.screen_lock_rotation_rounded
+                                          : Icons.screen_rotation_rounded,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: _isFullscreen ? 'Exit full screen' : 'Enter full screen',
+                                    onPressed: () => _applyFullscreen(!_isFullscreen),
+                                    icon: Icon(
+                                      _isFullscreen
+                                          ? Icons.fullscreen_exit_rounded
+                                          : Icons.fullscreen_rounded,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        Positioned(
-                          right: 10,
-                          top: 0,
-                          bottom: 34,
-                          child: Center(
-                            child: _buildSideControl(
-                              icon: _volume == 0
-                                  ? Icons.volume_off_rounded
-                                  : Icons.volume_up_rounded,
-                              label: 'VOLUME',
-                              value: _volume,
-                              minimum: 0,
-                              onChanged: _setVolume,
+                          const Spacer(),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _SkipButton(
+                                icon: Icons.replay_10_rounded,
+                                label: '−10',
+                                onTap: () => _seekBy(-10),
+                              ),
+                              const SizedBox(width: 24),
+                              IconButton.filled(
+                                onPressed: _togglePlayback,
+                                style: IconButton.styleFrom(
+                                  backgroundColor: Colors.black.withValues(alpha: 0.72),
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(66, 66),
+                                ),
+                                iconSize: 36,
+                                icon: Icon(
+                                  _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                ),
+                              ),
+                              const SizedBox(width: 24),
+                              _SkipButton(
+                                icon: Icons.forward_10_rounded,
+                                label: '+10',
+                                onTap: () => _seekBy(10),
+                              ),
+                            ],
+                          ),
+                          const Spacer(),
+                          SafeArea(
+                            top: false,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(17, 0, 17, 18),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        _formatTime(_seeking ? _seekPreview : _position),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontFeatures: [FontFeature.tabularFigures()],
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Slider(
+                                          value: (_seeking ? _seekPreview : _position)
+                                              .inMilliseconds
+                                              .toDouble()
+                                              .clamp(
+                                                0,
+                                                _duration.inMilliseconds > 0
+                                                    ? _duration.inMilliseconds.toDouble()
+                                                    : 1,
+                                              ),
+                                          min: 0,
+                                          max: _duration.inMilliseconds > 0
+                                              ? _duration.inMilliseconds.toDouble()
+                                              : 1,
+                                          activeColor: PaxiColors.gold,
+                                          inactiveColor: Colors.white38,
+                                          thumbColor: PaxiColors.gold,
+                                          onChangeStart: (_) {
+                                            _controlsTimer?.cancel();
+                                            setState(() => _seeking = true);
+                                          },
+                                          onChanged: (value) {
+                                            setState(() {
+                                              _seekPreview = Duration(milliseconds: value.round());
+                                            });
+                                          },
+                                          onChangeEnd: (value) {
+                                            setState(() => _seeking = false);
+                                            unawaited(_seekTo(Duration(milliseconds: value.round())));
+                                            _scheduleControlsHide();
+                                          },
+                                        ),
+                                      ),
+                                      Text(
+                                        _formatTime(_duration),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontFeatures: [FontFeature.tabularFigures()],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        'Volume ' + _volume.round().toString() + '%',
+                                        style: const TextStyle(color: Colors.white70, fontSize: 10),
+                                      ),
+                                      const Text(
+                                        'Tap left: brightness  •  Tap right: volume',
+                                        style: TextStyle(color: Colors.white70, fontSize: 10),
+                                      ),
+                                      Text(
+                                        _rotationLocked ? 'ROTATION LOCKED' : '',
+                                        style: const TextStyle(
+                                          color: PaxiColors.gold,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        Center(
-                          child: IconButton.filled(
-                            onPressed: _togglePlayback,
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.black.withValues(alpha: 0.68),
-                              foregroundColor: Colors.white,
-                              minimumSize: const Size(64, 64),
-                            ),
-                            iconSize: 36,
-                            icon: Icon(
-                              _controller.value.isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: 72,
-                          right: 72,
-                          bottom: 18,
-                          child: VideoProgressIndicator(
-                            _controller,
-                            allowScrubbing: true,
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            colors: const VideoProgressColors(
-                              playedColor: PaxiColors.gold,
-                              bufferedColor: Colors.white54,
-                              backgroundColor: Colors.white24,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
-                  );
-                },
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SkipButton extends StatelessWidget {
+  const _SkipButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(40),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 31),
+            const SizedBox(height: 1),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
               ),
+            ),
+          ],
+        ),
       ),
     );
   }
