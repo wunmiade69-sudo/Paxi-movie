@@ -439,7 +439,7 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
       await SharePlus.instance.share(
         ShareParams(
           title: 'PAXI Movie',
-          text: 'Watch ${widget.movie.title} on PAXI Movie.\\n$shareUri',
+          text: 'Watch ${widget.movie.title} on PAXI Movie.\n$shareUri',
           sharePositionOrigin: renderBox == null
               ? null
               : renderBox.localToGlobal(Offset.zero) & renderBox.size,
@@ -487,7 +487,7 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
       await SharePlus.instance.share(
         ShareParams(
           title: 'PAXI Movie QR code',
-          text: 'Scan this QR code to open ${widget.movie.title} in PAXI Movie.\\n$shareUri',
+          text: 'Scan this QR code to open ${widget.movie.title} in PAXI Movie.\n$shareUri',
           files: <XFile>[XFile(qrFile.path)],
           fileNameOverrides: <String>['paxi-movie-qr.png'],
           sharePositionOrigin: renderBox == null
