@@ -10,6 +10,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 
 import '../../../core/theme/paxi_theme.dart';
 import '../../../core/widgets/paxi_components.dart';
+import '../../../core/widgets/paxi_artwork.dart';
 import '../data/content_access_repository.dart';
 import '../data/movie_social_repository.dart';
 import '../domain/movie.dart';
@@ -379,21 +380,7 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
             borderRadius: BorderRadius.circular(18),
             child: AspectRatio(
               aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Container(
-                    color: PaxiColors.cardAlt,
-                    child: const Icon(Icons.movie_outlined, size: 54, color: PaxiColors.textTertiary),
-                  ),
-                  if (movie.backdropUrl != null)
-                    Image.network(movie.backdropUrl!, fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink())
-                  else if (movie.posterUrl != null)
-                    Image.network(movie.posterUrl!, fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                ],
-              ),
+              child: PaxiArtwork(imageUrl: movie.backdropUrl ?? movie.posterUrl),
             ),
           ),
           const SizedBox(height: 18),
