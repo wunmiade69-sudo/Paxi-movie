@@ -78,7 +78,7 @@ jobs:
       - name: Verify optimized APK does not contain the debug kernel
         shell: bash
         run: |
-          APK="paxi_flutter/build/app/outputs/flutter-apk/app-release.apk"
+          APK="build/app/outputs/flutter-apk/app-release.apk"
           if unzip -l "$APK" | grep -q 'kernel_blob.bin'; then
             echo 'Release APK unexpectedly contains the debug kernel blob.'
             exit 1
