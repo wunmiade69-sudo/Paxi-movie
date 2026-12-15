@@ -1276,14 +1276,17 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
           ),
           FilledButton.icon(
             onPressed: () {
-              unawaited(
-                SharePlus.instance.share(
-                  ShareParams(
-                    title: 'PAXI Movie',
-                    text: 'Discover PAXI Movie with me: $_paxiShareUrl',
+              Navigator.pop(dialogContext);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                unawaited(
+                  SharePlus.instance.share(
+                    ShareParams(
+                      title: 'PAXI Movie',
+                      text: 'Discover PAXI Movie with me: $_paxiShareUrl',
+                    ),
                   ),
-                ),
-              );
+                );
+              });
             },
             icon: const Icon(Icons.share_rounded),
             label: const Text('Share'),
@@ -1310,7 +1313,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Tap the middle of the video to show or hide player controls.'),
+              Text('Tap once anywhere on the video to show or hide player controls.'),
               SizedBox(height: 12),
               Text('Drag up or down on the left side to raise or lower screen brightness.'),
               SizedBox(height: 12),
@@ -1336,17 +1339,10 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     );
   }
 
-  void _handleTapUp(TapUpDetails details, double width) {
-    final fraction = details.localPosition.dx / width;
-    if (fraction <= 0.34) {
-      if (_brightnessAvailable) {
-        _showSideControl(_PlayerSideControl.brightness);
-      }
-    } else if (fraction >= 0.66) {
-      _showSideControl(_PlayerSideControl.volume);
-    } else {
-      _toggleMainControls();
-    }
+  void _handleTapUp(TapUpDetails details) {
+    // A tap only reveals/hides the player chrome. Side controls are changed
+    // exclusively by vertical drags, avoiding accidental brightness/volume HUDs.
+    _toggleMainControls();
   }
 
   void _handleDoubleTap() {
@@ -1578,7 +1574,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
               ),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTapUp: (details) => _handleTapUp(details, width),
+                onTapUp: (details) => _handleTapUp(details),
                 onDoubleTapDown: (details) {
                   _doubleTapX = details.localPosition.dx;
                 },
