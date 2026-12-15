@@ -587,6 +587,8 @@ class PaxiVideoPlayerPage extends StatefulWidget {
 class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   static const MethodChannel _deviceControls =
       MethodChannel('com.paxi.movie/player_controls');
+  static const MethodChannel _audioBoostChannel =
+      MethodChannel('com.paxi.movie/audio_boost');
 
   late VideoPlayerController _controller;
   Future<void>? _initialization;
@@ -607,6 +609,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   bool _switching = false;
   bool _lastIsPlaying = false;
   bool _endHandled = false;
+  bool? _dragAdjustingVolume;
+  String? _levelFeedback;
+  Timer? _levelFeedbackTimer;
 
   @override
   void initState() {
@@ -664,7 +669,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     VideoPlayerController controller,
   ) async {
     await controller.initialize();
-    await controller.setVolume(_volume);
+    await _applyConfiguredVolume(controller, showError: true);
     await controller.play();
   }
 
@@ -672,6 +677,20 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   void dispose() {
     _hideControlsTimer?.cancel();
     _feedbackTimer?.cancel();
+    _levelFeedbackTimer?.cancel();
+    if (Platform.isAndroid) {
+      try {
+        final playerId = (_controller as dynamic).playerId as int;
+        unawaited(
+          _audioBoostChannel.invokeMethod<void>(
+            'setAudioBoost',
+            <String, Object>{'playerId': playerId, 'multiplier': 1.0},
+          ).catchError((Object _) {}),
+        );
+      } catch (_) {
+        // Older platform implementations may not expose a native player ID.
+      }
+    }
     _controller.removeListener(_handleControllerChanged);
     unawaited(_controller.dispose());
     unawaited(_setKeepScreenOn(false));
@@ -747,13 +766,94 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     _scheduleHideControls();
   }
 
-  Future<void> _setVolume(double value) async {
-    setState(() => _volume = value);
+  Future<void> _applyConfiguredVolume(
+    VideoPlayerController controller, {
+    bool showError = false,
+  }) async {
+    final requested = _volume.clamp(0.0, 2.0).toDouble();
+    await controller.setVolume(requested.clamp(0.0, 1.0).toDouble());
+    if (!Platform.isAndroid) return;
+
     try {
-      await _controller.setVolume(value);
+      // Keep video_player's normal 0–1 mixer range. Android applies the extra
+      // 0–6.02 dB gain to this player's audio session only.
+      final playerId = (controller as dynamic).playerId as int;
+      await _audioBoostChannel.invokeMethod<void>(
+        'setAudioBoost',
+        <String, Object>{
+          'playerId': playerId,
+          'multiplier': requested <= 1.0 ? 1.0 : requested,
+        },
+      );
+    } catch (_) {
+      if (requested > 1.0) {
+        _volume = 1.0;
+        await controller.setVolume(1.0);
+        if (showError && mounted) {
+          setState(() {});
+          _showPlayerMessage(
+            'Audio boost is unavailable on this device. Volume remains at 100%.',
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _setVolume(double value) async {
+    final maximum = Platform.isAndroid ? 2.0 : 1.0;
+    final normalized = value.clamp(0.0, maximum).toDouble();
+    final previous = _volume;
+    setState(() => _volume = normalized);
+    try {
+      await _applyConfiguredVolume(_controller, showError: true);
+      if (normalized > 1.0 && previous <= 1.0 && mounted) {
+        _showPlayerMessage(
+          'Audio boost is enabled. Increase gradually; some speakers may distort.',
+        );
+      }
     } catch (_) {
       _showPlayerMessage('Video volume could not be changed.');
     }
+    _showLevelFeedback('Volume ${(normalized * 100).round()}%');
+    _scheduleHideControls();
+  }
+
+  void _showLevelFeedback(String message) {
+    _levelFeedbackTimer?.cancel();
+    setState(() => _levelFeedback = message);
+    _levelFeedbackTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _levelFeedback = null);
+    });
+  }
+
+  void _handleVerticalDragStart(DragStartDetails details, Size size) {
+    if (_locked || size.width <= 0 || size.height <= 0) return;
+    _dragAdjustingVolume = details.localPosition.dx < size.width / 2;
+    _hideControlsTimer?.cancel();
+    setState(() => _controlsVisible = true);
+    _showLevelFeedback(
+      _dragAdjustingVolume!
+          ? 'Volume ${(100 * _volume).round()}%'
+          : 'Brightness ${(100 * _brightness).round()}%',
+    );
+  }
+
+  void _handleVerticalDragUpdate(DragUpdateDetails details, Size size) {
+    if (_locked || _dragAdjustingVolume == null || size.height <= 0) return;
+    final movement = -details.delta.dy / size.height;
+    if (_dragAdjustingVolume!) {
+      final maximum = Platform.isAndroid ? 2.0 : 1.0;
+      final next = (_volume + movement * maximum).clamp(0.0, maximum).toDouble();
+      unawaited(_setVolume(next));
+    } else {
+      final next = (_brightness + movement).clamp(0.0, 1.0).toDouble();
+      unawaited(_setBrightness(next));
+      _showLevelFeedback('Brightness ${(next * 100).round()}%');
+    }
+  }
+
+  void _handleVerticalDragEnd() {
+    _dragAdjustingVolume = null;
     _scheduleHideControls();
   }
 
@@ -884,7 +984,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       final video = widget.localQueue[index];
       candidate = VideoPlayerController.file(video.file);
       await candidate.initialize();
-      await candidate.setVolume(_volume);
+      await _applyConfiguredVolume(candidate, showError: true);
       if (!mounted) {
         await candidate.dispose();
         return;
@@ -942,7 +1042,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       final authorized = await widget.movieQueue[index].authorize();
       candidate = VideoPlayerController.networkUrl(Uri.parse(authorized.url));
       await candidate.initialize();
-      await candidate.setVolume(_volume);
+      await _applyConfiguredVolume(candidate, showError: true);
       if (!mounted) {
         await candidate.dispose();
         return;
@@ -1025,6 +1125,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     required double value,
     required ValueChanged<double> onChanged,
     required String label,
+    double maxValue = 1.0,
   }) {
     return SizedBox(
       width: 48,
@@ -1036,16 +1137,25 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
             message: label,
             child: Icon(icon, color: Colors.white, size: 19),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 3),
+          Text(
+            '${(value * 100).round()}%',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 3),
           Expanded(
             child: RotatedBox(
               quarterTurns: 3,
               child: SizedBox(
                 width: 116,
                 child: Slider(
-                  value: value.clamp(0.0, 1.0).toDouble(),
+                  value: value.clamp(0.0, maxValue).toDouble(),
                   min: 0,
-                  max: 1,
+                  max: maxValue,
                   onChanged: onChanged,
                   activeColor: PaxiColors.gold,
                   inactiveColor: Colors.white38,
@@ -1281,9 +1391,16 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         _playerWidth = constraints.maxWidth;
+                        final playerSize = constraints.biggest;
                         return GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: _toggleControls,
+                          onVerticalDragStart: (details) =>
+                              _handleVerticalDragStart(details, playerSize),
+                          onVerticalDragUpdate: (details) =>
+                              _handleVerticalDragUpdate(details, playerSize),
+                          onVerticalDragEnd: (_) => _handleVerticalDragEnd(),
+                          onVerticalDragCancel: _handleVerticalDragEnd,
                           onDoubleTapDown: (details) {
                             _doubleTapX = details.localPosition.dx;
                           },
@@ -1292,6 +1409,34 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                             fit: StackFit.expand,
                             children: [
                               VideoPlayer(_controller),
+                              if (_levelFeedback != null)
+                                Positioned(
+                                  top: 66,
+                                  left: 0,
+                                  right: 0,
+                                  child: Center(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.68),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 8,
+                                        ),
+                                        child: Text(
+                                          _levelFeedback!,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               if (_seekFeedback != null)
                                 Center(
                                   child: DecoratedBox(
@@ -1332,7 +1477,8 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                                           : Icons.volume_up_rounded,
                                       value: _volume,
                                       onChanged: _setVolume,
-                                      label: 'Video volume',
+                                      label: 'Video volume · swipe left side · max 200%',
+                                      maxValue: Platform.isAndroid ? 2.0 : 1.0,
                                     ),
                                   ),
                                 ),
