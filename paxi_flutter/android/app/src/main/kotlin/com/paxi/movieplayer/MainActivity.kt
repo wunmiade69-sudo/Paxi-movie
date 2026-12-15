@@ -2,19 +2,25 @@ package com.paxi.movieplayer
 
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.audiofx.LoudnessEnhancer
+import android.util.LongSparseArray
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugins.videoplayer.VideoPlayerPlugin
 import java.io.ByteArrayOutputStream
+import kotlin.math.roundToInt
 import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val playerControlsChannel = "com.paxi.movie/player_controls"
+    private val audioBoostChannel = "com.paxi.movie/audio_boost"
     private val localVideoThumbnailChannel = "com.paxi.movie/local_video_thumbnails"
+    private val audioEnhancers = mutableMapOf<Long, LoudnessEnhancer>()
     private val thumbnailExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -44,6 +50,35 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            audioBoostChannel
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "setAudioBoost") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+
+            val playerId = call.argument<Number>("playerId")?.toLong()
+            if (playerId == null || playerId < 0L) {
+                result.error("invalid_player", "A valid video player ID is required.", null)
+                return@setMethodCallHandler
+            }
+
+            val multiplier = (call.argument<Number>("multiplier")?.toDouble() ?: 1.0)
+                .coerceIn(1.0, 2.0)
+            try {
+                setAudioBoost(flutterEngine, playerId, multiplier)
+                result.success(null)
+            } catch (error: Exception) {
+                result.error(
+                    "audio_boost_unavailable",
+                    error.message ?: "Android audio enhancement is unavailable.",
+                    null
+                )
             }
         }
 
@@ -127,7 +162,78 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * Applies gain only to the ExoPlayer instance owned by this Flutter video
+     * controller. Android's LoudnessEnhancer requires the AudioTrack session
+     * ID, so we resolve the active video_player_android instance and its
+     * ExoPlayer session rather than changing the device-wide music stream.
+     *
+     * video_player_android does not expose this session through its public
+     * Dart API. The lookup is deliberately isolated here so an upstream
+     * plugin implementation change fails closed (the Dart UI falls back to
+     * normal 100% volume) instead of applying global audio effects.
+     */
+    private fun setAudioBoost(
+        flutterEngine: FlutterEngine,
+        playerId: Long,
+        multiplier: Double
+    ) {
+        val targetGainMb = ((multiplier.coerceIn(1.0, 2.0) - 1.0) * 602.0)
+            .roundToInt()
+
+        if (targetGainMb <= 0) {
+            releaseAudioEnhancers()
+            return
+        }
+
+        val plugin = flutterEngine.plugins.get(VideoPlayerPlugin::class.java)
+            ?: throw IllegalStateException("The Android video player plugin is not attached.")
+        val playersField = plugin.javaClass.getDeclaredField("videoPlayers").apply {
+            isAccessible = true
+        }
+        val players = playersField.get(plugin) as? LongSparseArray<*>
+            ?: throw IllegalStateException("The Android video player registry is unavailable.")
+        val player = players.get(playerId)
+            ?: throw IllegalStateException("The video player is no longer active.")
+        val exoPlayerGetter = player.javaClass.methods.firstOrNull {
+            it.name == "getExoPlayer" && it.parameterCount == 0
+        } ?: throw IllegalStateException("This video player engine does not expose ExoPlayer.")
+        val exoPlayer = exoPlayerGetter.invoke(player)
+            ?: throw IllegalStateException("The video player has no active ExoPlayer instance.")
+        val sessionId = (exoPlayer.javaClass.getMethod("getAudioSessionId")
+            .invoke(exoPlayer) as? Number)?.toInt()
+            ?: 0
+        if (sessionId <= 0) {
+            throw IllegalStateException("The video audio session is not ready yet.")
+        }
+
+        val enhancer = audioEnhancers[playerId] ?: LoudnessEnhancer(sessionId).also {
+            audioEnhancers[playerId] = it
+        }
+        try {
+            enhancer.setTargetGain(targetGainMb)
+            enhancer.setEnabled(true)
+        } catch (error: Exception) {
+            audioEnhancers.remove(playerId)?.release()
+            throw error
+        }
+
+        // PAXI has a single foreground player. Drop stale effects when a new
+        // queue item becomes active, so old sessions never retain extra gain.
+        audioEnhancers.keys.filter { it != playerId }.toList().forEach { staleId ->
+            audioEnhancers.remove(staleId)?.release()
+        }
+    }
+
+    private fun releaseAudioEnhancers() {
+        audioEnhancers.values.toList().forEach { enhancer ->
+            runCatching { enhancer.release() }
+        }
+        audioEnhancers.clear()
+    }
+
     override fun onDestroy() {
+        releaseAudioEnhancers()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
