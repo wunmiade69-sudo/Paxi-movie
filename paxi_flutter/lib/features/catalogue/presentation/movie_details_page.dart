@@ -669,8 +669,8 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     VideoPlayerController controller,
   ) async {
     await controller.initialize();
-    await _applyConfiguredVolume(controller, showError: true);
     await controller.play();
+    await _applyConfiguredVolume(controller, showError: true);
   }
 
   @override
@@ -766,37 +766,54 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     _scheduleHideControls();
   }
 
-  Future<void> _applyConfiguredVolume(
+  Future<bool> _applyConfiguredVolume(
     VideoPlayerController controller, {
     bool showError = false,
   }) async {
     final requested = _volume.clamp(0.0, 2.0).toDouble();
     await controller.setVolume(requested.clamp(0.0, 1.0).toDouble());
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid) return true;
 
-    try {
-      // Keep video_player's normal 0–1 mixer range. Android applies the extra
-      // 0–6.02 dB gain to this player's audio session only.
-      final playerId = (controller as dynamic).playerId as int;
-      await _audioBoostChannel.invokeMethod<void>(
-        'setAudioBoost',
-        <String, Object>{
-          'playerId': playerId,
-          'multiplier': requested <= 1.0 ? 1.0 : requested,
-        },
-      );
-    } catch (_) {
-      if (requested > 1.0) {
-        _volume = 1.0;
-        await controller.setVolume(1.0);
-        if (showError && mounted) {
-          setState(() {});
-          _showPlayerMessage(
-            'Audio boost is unavailable on this device. Volume remains at 100%.',
-          );
+    final playerId = (controller as dynamic).playerId as int;
+    if (requested <= 1.0) {
+      // Remove any boost left on the previous queue item. No audio session
+      // lookup is needed when the gain is back at normal volume.
+      try {
+        await _audioBoostChannel.invokeMethod<void>(
+          'setAudioBoost',
+          <String, Object>{'playerId': playerId, 'multiplier': 1.0},
+        );
+      } catch (_) {
+        // Normal video_player volume remains usable without an audio effect.
+      }
+      return true;
+    }
+
+    // ExoPlayer creates its AudioTrack asynchronously after play(). Retry
+    // briefly while that session becomes available, then fail closed at 100%.
+    for (var attempt = 0; attempt < 6; attempt++) {
+      try {
+        await _audioBoostChannel.invokeMethod<void>(
+          'setAudioBoost',
+          <String, Object>{'playerId': playerId, 'multiplier': requested},
+        );
+        return true;
+      } catch (_) {
+        if (attempt < 5) {
+          await Future<void>.delayed(const Duration(milliseconds: 120));
         }
       }
     }
+
+    _volume = 1.0;
+    await controller.setVolume(1.0);
+    if (showError && mounted) {
+      setState(() {});
+      _showPlayerMessage(
+        'Audio boost is unavailable on this device. Volume remains at 100%.',
+      );
+    }
+    return false;
   }
 
   Future<void> _setVolume(double value) async {
@@ -805,8 +822,11 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     final previous = _volume;
     setState(() => _volume = normalized);
     try {
-      await _applyConfiguredVolume(_controller, showError: true);
-      if (normalized > 1.0 && previous <= 1.0 && mounted) {
+      final boostApplied = await _applyConfiguredVolume(
+        _controller,
+        showError: true,
+      );
+      if (boostApplied && normalized > 1.0 && previous <= 1.0 && mounted) {
         _showPlayerMessage(
           'Audio boost is enabled. Increase gradually; some speakers may distort.',
         );
@@ -984,7 +1004,6 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       final video = widget.localQueue[index];
       candidate = VideoPlayerController.file(video.file);
       await candidate.initialize();
-      await _applyConfiguredVolume(candidate, showError: true);
       if (!mounted) {
         await candidate.dispose();
         return;
@@ -993,6 +1012,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       await previous.pause();
       previousPaused = true;
       await candidate.play();
+      await _applyConfiguredVolume(candidate, showError: true);
       previous.removeListener(_handleControllerChanged);
       setState(() {
         _controller = candidate!;
@@ -1042,7 +1062,6 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       final authorized = await widget.movieQueue[index].authorize();
       candidate = VideoPlayerController.networkUrl(Uri.parse(authorized.url));
       await candidate.initialize();
-      await _applyConfiguredVolume(candidate, showError: true);
       if (!mounted) {
         await candidate.dispose();
         return;
@@ -1051,6 +1070,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       await previous.pause();
       previousPaused = true;
       await candidate.play();
+      await _applyConfiguredVolume(candidate, showError: true);
       previous.removeListener(_handleControllerChanged);
       setState(() {
         _controller = candidate!;
