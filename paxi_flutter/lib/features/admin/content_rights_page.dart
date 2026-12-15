@@ -76,9 +76,13 @@ class _ContentRightsPageState extends State<ContentRightsPage> {
         if (action != 'submit') 'note': note.text,
       });
       await load();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Rights record updated.')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Rights record updated.')));
+      }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()), backgroundColor: Colors.red));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()), backgroundColor: Colors.red));
+      }
     } finally { note.dispose(); if (mounted) setState(() => busy = false); }
   }
 
@@ -251,9 +255,13 @@ class _RightsDraftPageState extends State<_RightsDraftPage> {
       });
       final data = response.data;
       if (data is Map && data['error'] is String) throw Exception(data['error']);
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
     } catch (e) {
-      if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) {
+        setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+      }
     } finally { if (mounted) setState(() => saving = false); }
   }
 
