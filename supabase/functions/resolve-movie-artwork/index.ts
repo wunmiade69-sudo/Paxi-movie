@@ -1,8 +1,11 @@
-import { createAdminClient } from "../_shared/admin.ts";
-import { getVerifiedUserId } from "../_shared/auth.ts";
-import { json, optionsResponse } from "../_shared/http.ts";
-import { signPreviewUrl } from "../_shared/storage.ts";
+import { AwsClient } from "npm:aws4fetch@1.0.20";
+import { createClient } from "npm:@supabase/supabase-js@2";
 
+const corsHeaders = {
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Origin": "*",
+};
 const SIGNED_ARTWORK_SECONDS = 6 * 60 * 60;
 const MAX_ARTWORK_BYTES = 20 * 1024 * 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -24,6 +27,26 @@ type ArtworkAsset = {
   status: string;
   is_private: boolean;
 };
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+function optionsResponse(): Response {
+  return new Response("ok", { headers: corsHeaders });
+}
+
+function createAdminClient() {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
 
 function safeHttpsUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -49,6 +72,48 @@ function isReadyImage(asset: ArtworkAsset, expectedType: "poster" | "backdrop"):
     size <= MAX_ARTWORK_BYTES;
 }
 
+async function signArtworkUrl(asset: ArtworkAsset, admin: ReturnType<typeof createAdminClient>): Promise<string> {
+  if (!Number.isInteger(SIGNED_ARTWORK_SECONDS) ||
+      SIGNED_ARTWORK_SECONDS < 1 ||
+      SIGNED_ARTWORK_SECONDS > 7 * 24 * 60 * 60) {
+    throw new Error("Invalid artwork URL lifetime.");
+  }
+  if (asset.storage_provider === "r2") {
+    const accountId = Deno.env.get("R2_ACCOUNT_ID");
+    const accessKeyId = Deno.env.get("R2_ACCESS_KEY_ID");
+    const secretAccessKey = Deno.env.get("R2_SECRET_ACCESS_KEY");
+    const bucket = Deno.env.get("R2_BUCKET");
+    if (!accountId || !/^[a-f0-9]{32}$/i.test(accountId) ||
+        !accessKeyId || !secretAccessKey || !bucket) {
+      throw new Error("R2 signing is not configured.");
+    }
+    const client = new AwsClient({
+      accessKeyId,
+      secretAccessKey,
+      service: "s3",
+      region: "auto",
+    });
+    const endpoint = "https://" + accountId + ".r2.cloudflarestorage.com";
+    const encodedKey = asset.storage_key.split("/").map(encodeURIComponent).join("/");
+    const url = new URL(encodeURIComponent(bucket) + "/" + encodedKey, endpoint + "/");
+    url.searchParams.set("X-Amz-Expires", String(SIGNED_ARTWORK_SECONDS));
+    const signed = await client.sign(new Request(url), { aws: { signQuery: true } });
+    return signed.url.toString();
+  }
+
+  if (asset.storage_provider === "supabase") {
+    if (!admin) throw new Error("Supabase storage signing is unavailable.");
+    const { data, error } = await admin.storage
+      .from("paxi-media")
+      .createSignedUrl(asset.storage_key, SIGNED_ARTWORK_SECONDS);
+    if (error || !data?.signedUrl) {
+      throw new Error("Supabase could not sign the artwork URL.");
+    }
+    return data.signedUrl;
+  }
+  throw new Error("Unsupported artwork storage provider.");
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return optionsResponse();
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -56,8 +121,13 @@ Deno.serve(async (request: Request) => {
   const admin = createAdminClient();
   if (!admin) return json({ error: "PAXI artwork service is not configured." }, 503);
 
-  const userId = await getVerifiedUserId(request, admin);
-  if (!userId) return json({ error: "Sign in to view PAXI artwork." }, 401);
+  const authorization = request.headers.get("Authorization") ?? "";
+  const token = authorization.match(/^Bearer\s+([^\s]+)$/i)?.[1];
+  if (!token) return json({ error: "Sign in to view PAXI artwork." }, 401);
+  const { data: userData, error: userError } = await admin.auth.getUser(token);
+  if (userError || !userData.user?.id) {
+    return json({ error: "Your PAXI session has expired. Sign in again." }, 401);
+  }
 
   try {
     const contentLength = Number(request.headers.get("Content-Length") ?? 0);
@@ -123,9 +193,7 @@ Deno.serve(async (request: Request) => {
       }
     }
 
-    const signedUrls = new Map<string, string>();
     const assetsToSign = new Map<string, ArtworkAsset>();
-
     for (const movie of publishedMovies) {
       const poster = typeof movie.poster_asset_id === "string"
         ? assetsById.get(movie.poster_asset_id)
@@ -133,18 +201,14 @@ Deno.serve(async (request: Request) => {
       const backdrop = typeof movie.backdrop_asset_id === "string"
         ? assetsById.get(movie.backdrop_asset_id)
         : undefined;
-
-      if (poster && isReadyImage(poster, "poster")) {
-        assetsToSign.set(poster.id, poster);
-      }
-      if (backdrop && isReadyImage(backdrop, "backdrop")) {
-        assetsToSign.set(backdrop.id, backdrop);
-      }
+      if (poster && isReadyImage(poster, "poster")) assetsToSign.set(poster.id, poster);
+      if (backdrop && isReadyImage(backdrop, "backdrop")) assetsToSign.set(backdrop.id, backdrop);
     }
 
+    const signedUrls = new Map<string, string>();
     await Promise.all([...assetsToSign.values()].map(async (asset) => {
       try {
-        const signed = await signPreviewUrl(asset, SIGNED_ARTWORK_SECONDS);
+        const signed = await signArtworkUrl(asset, admin);
         const url = safeHttpsUrl(signed);
         if (url) signedUrls.set(asset.id, url);
       } catch (error) {
@@ -163,7 +227,6 @@ Deno.serve(async (request: Request) => {
       const backdropAssetId = typeof movie.backdrop_asset_id === "string"
         ? movie.backdrop_asset_id
         : null;
-
       return {
         movieId: movie.id,
         posterUrl: (posterAssetId ? signedUrls.get(posterAssetId) : null) ??
