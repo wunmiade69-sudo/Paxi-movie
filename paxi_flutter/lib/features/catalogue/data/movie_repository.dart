@@ -35,7 +35,7 @@ class MovieRepository {
         .from('movies')
         .select(
           'id,title,slug,description,year,duration_seconds,rating,language,country,'
-          'is_premium,is_featured,poster_url,backdrop_url,download_asset_id,preview_asset_id,download_price_kobo,download_currency',
+          'is_premium,is_featured,poster_url,backdrop_url,poster_asset_id,backdrop_asset_id,download_asset_id,preview_asset_id,download_price_kobo,download_currency',
         )
         .eq('is_published', true)
         .eq('status', 'published')
@@ -43,9 +43,7 @@ class MovieRepository {
         .order('created_at', ascending: false)
         .limit(limit.clamp(1, 50).toInt());
 
-    return rows
-        .map((row) => Movie.fromMap(Map<String, dynamic>.from(row)))
-        .toList(growable: false);
+    return _mapPublishedRows(rows);
   }
   Future<List<Movie>> _mapPublishedRows(List<dynamic> rawRows) async {
     final rows = rawRows
