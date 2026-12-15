@@ -72,7 +72,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                 end: Alignment.bottomRight,
                 colors: [
                   PaxiColors.gold.withValues(alpha: 0.18),
-                  PaxiColors.surface,
+                  PaxiColors.card,
                   PaxiColors.background,
                 ],
               ),
