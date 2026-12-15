@@ -1742,7 +1742,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                                         style: const TextStyle(color: Colors.white70, fontSize: 10),
                                       ),
                                       Text(
-                                        '${_playbackRateLabel}× speed',
+                                        '$_playbackRateLabel× speed',
                                         style: const TextStyle(color: Colors.white70, fontSize: 10),
                                       ),
                                     ],
