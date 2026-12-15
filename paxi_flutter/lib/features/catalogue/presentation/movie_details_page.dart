@@ -1339,7 +1339,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     );
   }
 
-  void _handleTapUp(TapUpDetails details) {
+  void _handleTapUp() {
     // A tap only reveals/hides the player chrome. Side controls are changed
     // exclusively by vertical drags, avoiding accidental brightness/volume HUDs.
     _toggleMainControls();
@@ -1574,7 +1574,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
               ),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTapUp: (details) => _handleTapUp(details),
+                onTapUp: (_) => _handleTapUp(),
                 onDoubleTapDown: (details) {
                   _doubleTapX = details.localPosition.dx;
                 },
