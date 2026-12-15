@@ -679,17 +679,11 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     _feedbackTimer?.cancel();
     _levelFeedbackTimer?.cancel();
     if (Platform.isAndroid) {
-      try {
-        final playerId = (_controller as dynamic).playerId as int;
-        unawaited(
-          _audioBoostChannel.invokeMethod<void>(
-            'setAudioBoost',
-            <String, Object>{'playerId': playerId, 'multiplier': 1.0},
-          ).catchError((Object _) {}),
-        );
-      } catch (_) {
-        // Older platform implementations may not expose a native player ID.
-      }
+      unawaited(
+        _audioBoostChannel
+            .invokeMethod<void>('releaseAllAudioBoosts')
+            .catchError((Object _) {}),
+      );
     }
     _controller.removeListener(_handleControllerChanged);
     unawaited(_controller.dispose());
@@ -774,19 +768,29 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     await controller.setVolume(requested.clamp(0.0, 1.0).toDouble());
     if (!Platform.isAndroid) return true;
 
-    final playerId = (controller as dynamic).playerId as int;
     if (requested <= 1.0) {
-      // Remove any boost left on the previous queue item. No audio session
-      // lookup is needed when the gain is back at normal volume.
+      // Remove any enhancement left on the previous queue item.
       try {
-        await _audioBoostChannel.invokeMethod<void>(
-          'setAudioBoost',
-          <String, Object>{'playerId': playerId, 'multiplier': 1.0},
-        );
+        await _audioBoostChannel.invokeMethod<void>('releaseAllAudioBoosts');
       } catch (_) {
         // Normal video_player volume remains usable without an audio effect.
       }
       return true;
+    }
+
+    int playerId;
+    try {
+      playerId = (controller as dynamic).playerId as int;
+    } catch (_) {
+      _volume = 1.0;
+      await controller.setVolume(1.0);
+      if (showError && mounted) {
+        setState(() {});
+        _showPlayerMessage(
+          'Audio boost is unavailable on this device. Volume remains at 100%.',
+        );
+      }
+      return false;
     }
 
     // ExoPlayer creates its AudioTrack asynchronously after play(). Retry
