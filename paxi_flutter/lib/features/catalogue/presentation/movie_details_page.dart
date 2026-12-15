@@ -480,6 +480,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   double _volume = 100;
   double _brightness = 1;
   double _gestureStartValue = 0;
+  double _verticalDragTotal = 0;
   double _horizontalDragTotal = 0;
   double _doubleTapX = 0;
   double _volumeMaximum = 100;
@@ -799,6 +800,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     _gestureStartValue = _gestureSideControl == _PlayerSideControl.brightness
         ? _brightness
         : _volume;
+    _verticalDragTotal = 0;
     if (_gestureSideControl == _PlayerSideControl.brightness &&
         !_brightnessAvailable) {
       _gestureSideControl = null;
@@ -811,7 +813,8 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     final side = _gestureSideControl;
     if (side == null) return;
     const dragRange = 260.0;
-    final delta = -details.delta.dy / dragRange;
+    _verticalDragTotal += details.delta.dy;
+    final delta = -_verticalDragTotal / dragRange;
     if (side == _PlayerSideControl.brightness) {
       unawaited(_setBrightness(_gestureStartValue + delta));
     } else {
