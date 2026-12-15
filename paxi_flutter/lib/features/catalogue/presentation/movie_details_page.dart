@@ -327,7 +327,7 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
             )
           : await repository.authorizeStream(widget.movie.id, widget.movie.title);
       if (!mounted) return;
-      await Navigator.of(context).push<void>(
+      await Navigator.of(context, rootNavigator: true).push<void>(
         MaterialPageRoute(
           builder: (_) => PaxiVideoPlayerPage(media: media, isPreview: preview),
         ),
@@ -446,11 +446,33 @@ class _MovieDetailsPageState extends ConsumerState<MovieDetailsPage> {
   }
 }
 
+class PaxiVideoQueueItem {
+  const PaxiVideoQueueItem({
+    required this.title,
+    required this.loadFile,
+    this.releaseFile,
+  });
+
+  final String title;
+  final Future<File?> Function() loadFile;
+  final Future<void> Function(File file)? releaseFile;
+}
+
+class _TemporaryQueueFile {
+  const _TemporaryQueueFile(this.file, this.release);
+
+  final File file;
+  final Future<void> Function(File file) release;
+}
+
 class PaxiVideoPlayerPage extends StatefulWidget {
   const PaxiVideoPlayerPage({
     this.media,
     this.localFile,
     this.title,
+    this.queueItems = const [],
+    this.initialQueueIndex = 0,
+    this.loadMoreQueueItems,
     required this.isPreview,
     super.key,
   }) : assert(media != null || localFile != null);
@@ -458,6 +480,9 @@ class PaxiVideoPlayerPage extends StatefulWidget {
   final AuthorizedMedia? media;
   final File? localFile;
   final String? title;
+  final List<PaxiVideoQueueItem> queueItems;
+  final int initialQueueIndex;
+  final Future<List<PaxiVideoQueueItem>> Function()? loadMoreQueueItems;
   final bool isPreview;
 
   @override
@@ -470,6 +495,8 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   late final Player _player;
   late final VideoController _videoController;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
+  final List<_TemporaryQueueFile> _temporaryQueueFiles = [];
+  final List<PaxiVideoQueueItem> _queueItems = [];
   Timer? _controlsTimer;
   Timer? _sideHudTimer;
 
@@ -478,12 +505,16 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   Duration _duration = Duration.zero;
   Duration _seekPreview = Duration.zero;
   double _volume = 100;
+  double _volumeMaximum = 100;
   double _brightness = 1;
+  double _playbackRate = 1;
+  String _currentTitle = '';
+  int _queueIndex = 0;
+  bool _queueLoading = false;
   double _gestureStartValue = 0;
   double _verticalDragTotal = 0;
   double _horizontalDragTotal = 0;
   double _doubleTapX = 0;
-  double _volumeMaximum = 100;
   bool _isPlaying = false;
   bool _isBuffering = true;
   bool _isFullscreen = true;
@@ -505,11 +536,20 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       ),
     );
     _videoController = VideoController(_player);
+    _queueItems.addAll(widget.queueItems);
+    _queueIndex = _queueItems.isEmpty
+        ? 0
+        : widget.initialQueueIndex.clamp(0, _queueItems.length - 1);
+    _currentTitle = widget.title ?? widget.media?.title ?? 'Offline playback';
+    if (_queueItems.isNotEmpty) _currentTitle = _queueItems[_queueIndex].title;
     _listenToPlayer();
     unawaited(_initializePlayer());
     unawaited(_loadBrightness());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_applyFullscreen(true));
+      if (mounted) {
+        unawaited(SystemChrome.setPreferredOrientations(const []));
+        unawaited(_applyFullscreen(true));
+      }
     });
   }
 
@@ -550,8 +590,8 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
         await platformPlayer.waitForPlayerInitialization;
       }
       if (platformPlayer is NativePlayer) {
-        await platformPlayer.setProperty('volume-max', '300');
-        _volumeMaximum = 300;
+        await platformPlayer.setProperty('volume-max', '800');
+        _volumeMaximum = 800;
       } else {
         _volumeMaximum = 100;
       }
@@ -732,16 +772,14 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     } else {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
-    await SystemChrome.setPreferredOrientations(
-      _rotationLocked
-          ? _lockedOrientations()
-          : const [
-              DeviceOrientation.portraitUp,
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ],
-    );
+    await _applyOrientationPolicy();
     _showMainControls();
+  }
+
+  Future<void> _applyOrientationPolicy() async {
+    await SystemChrome.setPreferredOrientations(
+      _rotationLocked ? _lockedOrientations() : const [],
+    );
   }
 
   List<DeviceOrientation> _lockedOrientations() {
@@ -755,18 +793,439 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
   }
 
   Future<void> _toggleRotationLock() async {
-    final next = !_rotationLocked;
-    setState(() => _rotationLocked = next);
-    await SystemChrome.setPreferredOrientations(
-      next
-          ? _lockedOrientations()
-          : const [
-              DeviceOrientation.portraitUp,
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ],
-    );
+    if (_rotationLocked) {
+      await _useDeviceAutoRotation();
+      return;
+    }
+    setState(() => _rotationLocked = true);
+    await _applyOrientationPolicy();
     _showMainControls();
+  }
+
+  Future<void> _useDeviceAutoRotation() async {
+    if (mounted) setState(() => _rotationLocked = false);
+    await SystemChrome.setPreferredOrientations(const []);
+    _showMainControls();
+  }
+
+  Future<void> _rotateScreen() async {
+    final current = MediaQuery.of(context).orientation;
+    final target = current == Orientation.portrait
+        ? const [
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ]
+        : const [DeviceOrientation.portraitUp];
+    if (mounted) setState(() => _rotationLocked = true);
+    await SystemChrome.setPreferredOrientations(target);
+    _showMainControls();
+  }
+
+  Future<void> _setPlaybackRate(double rate) async {
+    try {
+      await _player.setRate(rate);
+      if (mounted) setState(() => _playbackRate = rate);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Playback speed could not be changed.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _moveQueue(int direction) async {
+    if (_queueLoading) return;
+    setState(() => _queueLoading = true);
+    try {
+      final target = _queueIndex + direction;
+      if (direction > 0 &&
+          target >= _queueItems.length &&
+          widget.loadMoreQueueItems != null) {
+        final more = await widget.loadMoreQueueItems!();
+        if (more.isNotEmpty) _queueItems.addAll(more);
+      }
+      if (target < 0 || target >= _queueItems.length) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                direction < 0
+                    ? 'You are at the beginning of this video queue.'
+                    : 'You have reached the end of this video queue.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      final item = _queueItems[target];
+      final file = await item.loadFile();
+      if (file == null || !await file.exists()) {
+        throw Exception('This video is not available on the device.');
+      }
+      if (item.releaseFile != null) {
+        _temporaryQueueFiles.add(_TemporaryQueueFile(file, item.releaseFile!));
+      }
+      await _player.open(Media(Uri.file(file.path).toString()));
+      if (!mounted) return;
+      setState(() {
+        _queueIndex = target;
+        _currentTitle = item.title;
+        _position = Duration.zero;
+        _duration = Duration.zero;
+        _seekPreview = Duration.zero;
+        _error = null;
+        _isBuffering = true;
+      });
+      _scheduleControlsHide();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.toString().replaceFirst('Exception: ', ''),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _queueLoading = false);
+    }
+  }
+
+  String _subtitleLabel(SubtitleTrack track) {
+    if (track.id == 'auto') return 'Automatic';
+    if (track.id == 'no') return 'Off';
+    final values = [
+      track.language,
+      track.title,
+      track.codec,
+    ].where((value) => value != null && value.trim().isNotEmpty).toList();
+    return values.isEmpty ? 'Subtitle ${track.id}' : values.join(' • ');
+  }
+
+  String _audioLabel(AudioTrack track) {
+    if (track.id == 'auto') return 'Automatic';
+    if (track.id == 'no') return 'Off';
+    final values = [
+      track.language,
+      track.title,
+      track.codec,
+    ].where((value) => value != null && value.trim().isNotEmpty).toList();
+    return values.isEmpty ? 'Audio ${track.id}' : values.join(' • ');
+  }
+
+  Future<void> _openPlayerMenu() async {
+    _controlsTimer?.cancel();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: PaxiColors.background,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final subtitles = _player.state.tracks.subtitle;
+          final audios = _player.state.tracks.audio;
+          final selectedSubtitle = _player.state.track.subtitle.id;
+          final selectedAudio = _player.state.track.audio.id;
+          final availableSubtitles = subtitles
+              .where((track) => track.id != 'auto' && track.id != 'no')
+              .toList();
+          final availableAudios = audios
+              .where((track) => track.id != 'auto' && track.id != 'no')
+              .toList();
+
+          Widget settingHeading(String label) => Padding(
+                padding: const EdgeInsets.only(top: 18, bottom: 8),
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: PaxiColors.goldOnDark,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+              );
+
+          Widget trackTile({
+            required String label,
+            required bool selected,
+            required VoidCallback onTap,
+          }) {
+            return ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(label),
+              trailing: selected
+                  ? const Icon(Icons.check_circle, color: PaxiColors.gold)
+                  : null,
+              onTap: onTap,
+            );
+          }
+
+          return FractionallySizedBox(
+            heightFactor: 0.88,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 14, 10),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Player settings',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(sheetContext),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                    children: [
+                      settingHeading('PLAYBACK SPEED'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+                            .map(
+                              (rate) => ChoiceChip(
+                                label: Text(
+                                  '${rate.toStringAsFixed(rate == rate.roundToDouble() ? 0 : 2)}×',
+                                ),
+                                selected: _playbackRate == rate,
+                                onSelected: (_) async {
+                                  await _setPlaybackRate(rate);
+                                  setSheetState(() {});
+                                },
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      settingHeading('CAPTIONS & SUBTITLES'),
+                      if (availableSubtitles.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'No embedded caption tracks were found in this video.',
+                            style: TextStyle(
+                              color: PaxiColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      trackTile(
+                        label: 'Automatic captions',
+                        selected: selectedSubtitle == 'auto',
+                        onTap: () async {
+                          await _player.setSubtitleTrack(SubtitleTrack.auto());
+                          if (mounted) setState(() {});
+                          setSheetState(() {});
+                        },
+                      ),
+                      trackTile(
+                        label: 'Captions off',
+                        selected: selectedSubtitle == 'no',
+                        onTap: () async {
+                          await _player.setSubtitleTrack(SubtitleTrack.no());
+                          if (mounted) setState(() {});
+                          setSheetState(() {});
+                        },
+                      ),
+                      for (final track in availableSubtitles)
+                        trackTile(
+                          label: _subtitleLabel(track),
+                          selected: selectedSubtitle == track.id,
+                          onTap: () async {
+                            await _player.setSubtitleTrack(track);
+                            if (mounted) setState(() {});
+                            setSheetState(() {});
+                          },
+                        ),
+                      settingHeading('AUDIO TRACK'),
+                      trackTile(
+                        label: 'Automatic audio',
+                        selected: selectedAudio == 'auto',
+                        onTap: () async {
+                          await _player.setAudioTrack(AudioTrack.auto());
+                          if (mounted) setState(() {});
+                          setSheetState(() {});
+                        },
+                      ),
+                      for (final track in availableAudios)
+                        trackTile(
+                          label: _audioLabel(track),
+                          selected: selectedAudio == track.id,
+                          onTap: () async {
+                            await _player.setAudioTrack(track);
+                            if (mounted) setState(() {});
+                            setSheetState(() {});
+                          },
+                        ),
+                      settingHeading('VOLUME BOOST'),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Output volume',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          Text(
+                            '${_volume.round()}%',
+                            style: const TextStyle(
+                              color: PaxiColors.goldOnDark,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Slider(
+                        value: _volume.clamp(0.0, 800.0).toDouble(),
+                        min: 0,
+                        max: 800,
+                        divisions: 80,
+                        activeColor: PaxiColors.gold,
+                        onChanged: (value) {
+                          unawaited(_setVolume(value));
+                          setSheetState(() {});
+                        },
+                      ),
+                      const Text(
+                        'Maximum boost is capped at 800%. High amplification can distort audio and may damage speakers or hearing. Keep volume near 100% when possible.',
+                        style: TextStyle(
+                          color: PaxiColors.textSecondary,
+                          fontSize: 11,
+                          height: 1.4,
+                        ),
+                      ),
+                      settingHeading('DISPLAY & ROTATION'),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.screen_rotation_rounded),
+                        title: const Text('Rotate screen'),
+                        subtitle: const Text('Switch between portrait and landscape'),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          unawaited(_rotateScreen());
+                        },
+                      ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          _rotationLocked
+                              ? Icons.screen_lock_rotation_rounded
+                              : Icons.screen_rotation_rounded,
+                        ),
+                        title: Text(
+                          _rotationLocked
+                              ? 'Use device auto-rotate'
+                              : 'Lock current orientation',
+                        ),
+                        subtitle: Text(
+                          _rotationLocked
+                              ? 'Allow your phone orientation setting to control the player'
+                              : 'Keep the current portrait or landscape position',
+                        ),
+                        onTap: () async {
+                          if (_rotationLocked) {
+                            await _useDeviceAutoRotation();
+                          } else {
+                            await _toggleRotationLock();
+                          }
+                          setSheetState(() {});
+                        },
+                      ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          _isFullscreen
+                              ? Icons.fullscreen_exit_rounded
+                              : Icons.fullscreen_rounded,
+                        ),
+                        title: Text(
+                          _isFullscreen
+                              ? 'Exit full screen'
+                              : 'Enter full screen',
+                        ),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          unawaited(_applyFullscreen(!_isFullscreen));
+                        },
+                      ),
+                      settingHeading('HELP'),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.help_outline_rounded),
+                        title: const Text('Player help & gestures'),
+                        subtitle: const Text('Controls, swipe gestures and playback tips'),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) _showPlayerHelp();
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted) _showMainControls();
+  }
+
+  Future<void> _showPlayerHelp() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('PAXI player help'),
+        content: const SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Tap the middle of the video to show or hide player controls.'),
+              SizedBox(height: 12),
+              Text('Tap or swipe vertically on the left side to change screen brightness.'),
+              SizedBox(height: 12),
+              Text('Tap or swipe vertically on the right side to change video volume.'),
+              SizedBox(height: 12),
+              Text('Double-tap the left or right side to skip backward or forward by 10 seconds.'),
+              SizedBox(height: 12),
+              Text('Drag the timeline or swipe horizontally to seek through the video.'),
+              SizedBox(height: 12),
+              Text('Use the top-right menu for playback speed, embedded captions, audio tracks, volume boost and display settings.'),
+              SizedBox(height: 12),
+              Text('Previous and next move through the current device or download queue. A single authorised online title has no next or previous item until its provider supplies a playlist.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _handleTapUp(TapUpDetails details, double width) {
@@ -952,15 +1411,20 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       unawaited(subscription.cancel());
     }
     unawaited(_restoreBrightness());
+    for (final entry in _temporaryQueueFiles) {
+      unawaited(entry.release(entry.file));
+    }
     unawaited(_player.dispose());
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    SystemChrome.setPreferredOrientations(const []);
     super.dispose();
   }
 
-  String get _pageTitle => widget.isPreview
-      ? 'Preview'
-      : widget.media?.title ?? widget.title ?? 'Offline playback';
+  String get _pageTitle => _currentTitle.isNotEmpty
+      ? _currentTitle
+      : widget.isPreview
+          ? 'Preview'
+          : widget.media?.title ?? widget.title ?? 'Offline playback';
 
   @override
   Widget build(BuildContext context) {
@@ -1110,12 +1574,10 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                                     ),
                                   ),
                                   IconButton(
-                                    tooltip: _rotationLocked ? 'Unlock rotation' : 'Lock rotation',
-                                    onPressed: _toggleRotationLock,
-                                    icon: Icon(
-                                      _rotationLocked
-                                          ? Icons.screen_lock_rotation_rounded
-                                          : Icons.screen_rotation_rounded,
+                                    tooltip: 'Rotate screen',
+                                    onPressed: _rotateScreen,
+                                    icon: const Icon(
+                                      Icons.screen_rotation_alt_rounded,
                                       color: Colors.white,
                                     ),
                                   ),
@@ -1129,6 +1591,14 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                                       color: Colors.white,
                                     ),
                                   ),
+                                  IconButton(
+                                    tooltip: 'Player settings and help',
+                                    onPressed: _openPlayerMenu,
+                                    icon: const Icon(
+                                      Icons.more_vert_rounded,
+                                      color: Colors.white,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -1137,32 +1607,68 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
+                              IconButton(
+                                tooltip: 'Previous video',
+                                onPressed: !_queueLoading && _queueIndex > 0
+                                    ? () => _moveQueue(-1)
+                                    : null,
+                                color: Colors.white,
+                                disabledColor: Colors.white30,
+                                iconSize: 27,
+                                icon: const Icon(Icons.skip_previous_rounded),
+                              ),
+                              const SizedBox(width: 5),
                               _SkipButton(
                                 icon: Icons.replay_10_rounded,
                                 label: '−10',
                                 onTap: () => _seekBy(-10),
                               ),
-                              const SizedBox(width: 24),
+                              const SizedBox(width: 10),
                               IconButton.filled(
                                 onPressed: _togglePlayback,
                                 style: IconButton.styleFrom(
                                   backgroundColor: Colors.black.withValues(alpha: 0.72),
                                   foregroundColor: Colors.white,
-                                  minimumSize: const Size(66, 66),
+                                  minimumSize: const Size(64, 64),
                                 ),
-                                iconSize: 36,
+                                iconSize: 35,
                                 icon: Icon(
                                   _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                                 ),
                               ),
-                              const SizedBox(width: 24),
+                              const SizedBox(width: 10),
                               _SkipButton(
                                 icon: Icons.forward_10_rounded,
                                 label: '+10',
                                 onTap: () => _seekBy(10),
                               ),
+                              const SizedBox(width: 5),
+                              IconButton(
+                                tooltip: 'Next video',
+                                onPressed: !_queueLoading &&
+                                        (_queueIndex + 1 < _queueItems.length ||
+                                            widget.loadMoreQueueItems != null)
+                                    ? () => _moveQueue(1)
+                                    : null,
+                                color: Colors.white,
+                                disabledColor: Colors.white30,
+                                iconSize: 27,
+                                icon: const Icon(Icons.skip_next_rounded),
+                              ),
                             ],
                           ),
+                          if (_queueLoading)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 8),
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: PaxiColors.gold,
+                                ),
+                              ),
+                            ),
                           const Spacer(),
                           SafeArea(
                             top: false,
@@ -1232,17 +1738,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                                         'Volume ${_volume.round()}%',
                                         style: const TextStyle(color: Colors.white70, fontSize: 10),
                                       ),
-                                      const Text(
-                                        'Tap left: brightness  •  Tap right: volume',
-                                        style: TextStyle(color: Colors.white70, fontSize: 10),
-                                      ),
                                       Text(
-                                        _rotationLocked ? 'ROTATION LOCKED' : '',
-                                        style: const TextStyle(
-                                          color: PaxiColors.gold,
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w800,
-                                        ),
+                                        '${_playbackRate == 1 ? '1' : _playbackRate.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\\.$'), '')}× speed',
+                                        style: const TextStyle(color: Colors.white70, fontSize: 10),
                                       ),
                                     ],
                                   ),

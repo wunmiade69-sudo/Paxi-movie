@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -74,17 +75,39 @@ class _DownloadsTab extends ConsumerWidget {
                   'Open a published PAXI movie and choose Download. Your transfer can continue while PAXI is in the background.',
             );
           }
+          final completed = items
+              .where((item) => item.isComplete && !item.completionPending)
+              .toList();
+          final queue = completed
+              .map(
+                (entry) => PaxiVideoQueueItem(
+                  title: entry.title,
+                  loadFile: () => manager.getCompletedFile(entry.taskId),
+                ),
+              )
+              .toList();
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
             itemCount: items.length,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, index) => _DownloadCard(item: items[index]),
+            itemBuilder: (context, index) {
+              final completedIndex = completed.indexWhere(
+                (entry) => entry.taskId == items[index].taskId,
+              );
+              return _DownloadCard(
+                item: items[index],
+                queueItems: queue,
+                initialQueueIndex: completedIndex < 0 ? 0 : completedIndex,
+              );
+            },
           );
         },
       ),
     );
   }
 }
+
+enum _LocalVideoSort { newest, oldest, recentlyModified }
 
 class _LocalVideosTab extends StatefulWidget {
   const _LocalVideosTab();
@@ -113,6 +136,10 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
   bool _hasMore = true;
   bool _hasPermission = false;
   bool _limitedAccess = false;
+  bool _galleryQueryRunning = false;
+  bool _changeNotifyStarted = false;
+  _LocalVideoSort _sort = _LocalVideoSort.newest;
+  Timer? _mediaChangeDebounce;
   String? _error;
 
   @override
@@ -120,12 +147,16 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_handleScroll);
+    PhotoManager.addChangeCallback(_handleMediaChanged);
     unawaited(_loadGallery(requestPermission: true));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _mediaChangeDebounce?.cancel();
+    PhotoManager.removeChangeCallback(_handleMediaChanged);
+    if (_changeNotifyStarted) unawaited(PhotoManager.stopChangeNotify());
     _scrollController
       ..removeListener(_handleScroll)
       ..dispose();
@@ -135,8 +166,51 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _hasPermission) {
-      unawaited(_loadGallery(requestPermission: false));
+      unawaited(_loadGallery(requestPermission: false, quiet: true));
     }
+  }
+
+  void _handleMediaChanged(MethodCall call) {
+    if (!mounted || !_hasPermission) return;
+    _mediaChangeDebounce?.cancel();
+    _mediaChangeDebounce = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) {
+        unawaited(_loadGallery(requestPermission: false, quiet: true));
+      }
+    });
+  }
+
+  Future<void> _startMediaChangeNotifications() async {
+    if (_changeNotifyStarted) return;
+    try {
+      await PhotoManager.startChangeNotify();
+      _changeNotifyStarted = true;
+    } catch (_) {
+      // Resume and pull-to-refresh remain available if native notifications fail.
+    }
+  }
+
+  FilterOptionGroup get _galleryFilter {
+    switch (_sort) {
+      case _LocalVideoSort.newest:
+        return FilterOptionGroup(
+          orders: [OrderOption(type: OrderOptionType.createDate, asc: false)],
+        );
+      case _LocalVideoSort.oldest:
+        return FilterOptionGroup(
+          orders: [OrderOption(type: OrderOptionType.createDate, asc: true)],
+        );
+      case _LocalVideoSort.recentlyModified:
+        return FilterOptionGroup(
+          orders: [OrderOption(type: OrderOptionType.updateDate, asc: false)],
+        );
+    }
+  }
+
+  Future<void> _changeSort(_LocalVideoSort value) async {
+    if (_sort == value) return;
+    setState(() => _sort = value);
+    await _loadGallery(requestPermission: false);
   }
 
   void _handleScroll() {
@@ -147,10 +221,14 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
     }
   }
 
-  Future<void> _loadGallery({required bool requestPermission}) async {
-    if (!mounted || _loadingMore) return;
+  Future<void> _loadGallery({
+    required bool requestPermission,
+    bool quiet = false,
+  }) async {
+    if (!mounted || _galleryQueryRunning || _loadingMore) return;
+    _galleryQueryRunning = true;
     setState(() {
-      _loading = true;
+      if (!quiet || !_hasPermission) _loading = true;
       _error = null;
     });
 
@@ -176,9 +254,11 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
         return;
       }
 
+      await _startMediaChangeNotifications();
       final paths = await PhotoManager.getAssetPathList(
         type: RequestType.video,
         onlyAll: true,
+        filterOption: _galleryFilter,
       );
 
       if (!mounted) return;
@@ -215,40 +295,71 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
         _hasMore = _videos.length < total && firstPage.isNotEmpty;
         _loading = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _error = 'PAXI could not read the device video library. Check media access and try again.';
+          _error = 'PAXI could not refresh the device video library. Check media access and try again.';
           _loading = false;
         });
+      }
+    } finally {
+      _galleryQueryRunning = false;
+      if (mounted && _loading && _hasPermission) {
+        setState(() => _loading = false);
       }
     }
   }
 
-  Future<void> _loadNextPage() async {
+  PaxiVideoQueueItem _queueItemFor(AssetEntity asset) {
+    final assetTitle = asset.title?.trim();
+    final title = assetTitle != null && assetTitle.isNotEmpty
+        ? assetTitle
+        : 'On-device video';
+    return PaxiVideoQueueItem(
+      title: title,
+      loadFile: () => asset.file,
+      releaseFile: Platform.isIOS
+          ? (file) async {
+              try {
+                await file.delete();
+              } catch (_) {
+                // A temporary iOS export may already have been released.
+              }
+            }
+          : null,
+    );
+  }
+
+  Future<List<PaxiVideoQueueItem>> _loadMoreQueueItems() async {
     final path = _allVideos;
-    if (path == null || !_hasMore || _loadingMore) return;
+    if (path == null || !_hasMore || _loadingMore) return [];
     setState(() => _loadingMore = true);
     try {
       final nextPage = await path.getAssetListPaged(
         page: _page,
         size: _pageSize,
       );
-      if (!mounted) return;
+      if (!mounted) return [];
       setState(() {
         _videos.addAll(nextPage);
         _page++;
         _hasMore = _videos.length < _totalCount && nextPage.isNotEmpty;
-        _loadingMore = false;
       });
+      return nextPage.map(_queueItemFor).toList();
     } catch (_) {
       if (mounted) {
         setState(() {
-          _loadingMore = false;
           _error = 'More videos could not be loaded. Scroll to try again.';
         });
       }
+      return [];
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
     }
+  }
+
+  Future<void> _loadNextPage() async {
+    await _loadMoreQueueItems();
   }
 
   Future<void> _manageLimitedAccess() async {
@@ -282,14 +393,19 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
         return;
       }
       if (!mounted) return;
-      await Navigator.of(context).push<void>(
+      final queue = _videos.map(_queueItemFor).toList();
+      final queueIndex = _videos.indexWhere((video) => video.id == asset.id);
+      await Navigator.of(context, rootNavigator: true).push<void>(
         MaterialPageRoute(
           builder: (_) => PaxiVideoPlayerPage(
             localFile: file,
             title: (asset.title?.trim().isNotEmpty ?? false)
-              ? asset.title!.trim()
-              : 'On-device video',
+                ? asset.title!.trim()
+                : 'On-device video',
             isPreview: false,
+            queueItems: queue,
+            initialQueueIndex: queueIndex < 0 ? 0 : queueIndex,
+            loadMoreQueueItems: _hasMore ? _loadMoreQueueItems : null,
           ),
         ),
       );
@@ -495,7 +611,7 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
                       Text(
                         _limitedAccess
                             ? 'Showing videos you allowed PAXI to access'
-                            : 'Your on-device videos, ready to play',
+                            : 'Automatically scanning your device gallery',
                         style: const TextStyle(
                           color: PaxiColors.textSecondary,
                           fontSize: 10,
@@ -511,10 +627,54 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Refresh gallery',
-                  onPressed: () => _loadGallery(requestPermission: false),
-                  icon: const Icon(Icons.refresh_rounded),
+                PopupMenuButton<_LocalVideoSort>(
+                  tooltip: 'Sort videos',
+                  icon: const Icon(Icons.sort_rounded),
+                  onSelected: _changeSort,
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: _LocalVideoSort.newest,
+                      child: Row(
+                        children: [
+                          const Icon(Icons.fiber_new_rounded, size: 18),
+                          const SizedBox(width: 10),
+                          const Text('Newest first'),
+                          if (_sort == _LocalVideoSort.newest) ...[
+                            const Spacer(),
+                            const Icon(Icons.check_rounded, size: 18),
+                          ],
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _LocalVideoSort.oldest,
+                      child: Row(
+                        children: [
+                          const Icon(Icons.history_rounded, size: 18),
+                          const SizedBox(width: 10),
+                          const Text('Oldest first'),
+                          if (_sort == _LocalVideoSort.oldest) ...[
+                            const Spacer(),
+                            const Icon(Icons.check_rounded, size: 18),
+                          ],
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _LocalVideoSort.recentlyModified,
+                      child: Row(
+                        children: [
+                          const Icon(Icons.update_rounded, size: 18),
+                          const SizedBox(width: 10),
+                          const Text('Recently modified'),
+                          if (_sort == _LocalVideoSort.recentlyModified) ...[
+                            const Spacer(),
+                            const Icon(Icons.check_rounded, size: 18),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -562,33 +722,49 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
             ),
           ),
         Expanded(
-          child: _videos.isEmpty
-              ? const PaxiEmptyState(
-                  icon: Icons.video_collection_outlined,
-                  title: 'No videos found',
-                  message: 'Videos stored in your device gallery will appear here automatically.',
-                )
-              : GridView.builder(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 22),
-                  itemCount: _videos.length + (_hasMore ? 1 : 0),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 0.78,
-                  ),
-                  itemBuilder: (context, index) {
-                    if (index >= _videos.length) {
-                      return const Center(
-                        child: CircularProgressIndicator(
-                          color: PaxiColors.gold,
+          child: RefreshIndicator(
+            color: PaxiColors.gold,
+            onRefresh: () => _loadGallery(
+              requestPermission: false,
+              quiet: true,
+            ),
+            child: _videos.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: const [
+                      SizedBox(
+                        height: 340,
+                        child: PaxiEmptyState(
+                          icon: Icons.video_collection_outlined,
+                          title: 'No videos found',
+                          message: 'New videos added to your gallery will appear here automatically. Pull down to scan again.',
                         ),
-                      );
-                    }
-                    return _buildVideoTile(_videos[index]);
-                  },
-                ),
+                      ),
+                    ],
+                  )
+                : GridView.builder(
+                    controller: _scrollController,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 22),
+                    itemCount: _videos.length + (_hasMore ? 1 : 0),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 0.78,
+                    ),
+                    itemBuilder: (context, index) {
+                      if (index >= _videos.length) {
+                        return const Center(
+                          child: CircularProgressIndicator(
+                            color: PaxiColors.gold,
+                          ),
+                        );
+                      }
+                      return _buildVideoTile(_videos[index]);
+                    },
+                  ),
+          ),
         ),
         if (_loadingMore)
           const Padding(
@@ -601,9 +777,15 @@ class _LocalVideosTabState extends State<_LocalVideosTab>
 }
 
 class _DownloadCard extends ConsumerWidget {
-  const _DownloadCard({required this.item});
+  const _DownloadCard({
+    required this.item,
+    required this.queueItems,
+    required this.initialQueueIndex,
+  });
 
   final PaxiDownloadEntry item;
+  final List<PaxiVideoQueueItem> queueItems;
+  final int initialQueueIndex;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -772,12 +954,14 @@ class _DownloadCard extends ConsumerWidget {
     try {
       final file = await manager.getCompletedFile(item.taskId);
       if (!context.mounted) { return; }
-      await Navigator.of(context).push<void>(
+      await Navigator.of(context, rootNavigator: true).push<void>(
         MaterialPageRoute(
           builder: (_) => PaxiVideoPlayerPage(
             localFile: file,
             title: item.title,
             isPreview: false,
+            queueItems: queueItems,
+            initialQueueIndex: initialQueueIndex,
           ),
         ),
       );
