@@ -539,7 +539,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     _queueItems.addAll(widget.queueItems);
     _queueIndex = _queueItems.isEmpty
         ? 0
-        : widget.initialQueueIndex.clamp(0, _queueItems.length - 1);
+        : widget.initialQueueIndex.clamp(0, _queueItems.length - 1).toInt();
     _currentTitle = widget.title ?? widget.media?.title ?? 'Offline playback';
     if (_queueItems.isNotEmpty) _currentTitle = _queueItems[_queueIndex].title;
     _listenToPlayer();
