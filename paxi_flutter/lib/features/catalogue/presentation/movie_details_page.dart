@@ -536,7 +536,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
       }),
       _player.stream.error.listen((value) {
         if (mounted && value.trim().isNotEmpty) {
-          setState(() => _error = 'Playback error: ' + value);
+          setState(() => _error = 'Playback error: $value');
         }
       }),
     ]);
@@ -544,8 +544,10 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
 
   Future<void> _initializePlayer() async {
     try {
-      await _player.waitForPlayerInitialization;
       final platformPlayer = _player.platform;
+      if (platformPlayer != null) {
+        await platformPlayer.waitForPlayerInitialization;
+      }
       if (platformPlayer is NativePlayer) {
         await platformPlayer.setProperty('volume-max', '300');
         _volumeMaximum = 300;
@@ -852,9 +854,9 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
     final mm = minutes.toString().padLeft(2, '0');
     final ss = remaining.toString().padLeft(2, '0');
     if (hours > 0) {
-      return hours.toString().padLeft(2, '0') + ':' + mm + ':' + ss;
+      return '${hours.toString().padLeft(2, '0')}:$mm:$ss';
     }
-    return mm + ':' + ss;
+    return '$mm:$ss';
   }
 
   Widget _buildSideControl(_PlayerSideControl side) {
@@ -914,7 +916,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            (value * 100).round().toString() + '%',
+            '${(value * 100).round()}%',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 10,
@@ -1224,7 +1226,7 @@ class _PaxiVideoPlayerPageState extends State<PaxiVideoPlayerPage> {
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
                                       Text(
-                                        'Volume ' + _volume.round().toString() + '%',
+                                        'Volume ${_volume.round()}%',
                                         style: const TextStyle(color: Colors.white70, fontSize: 10),
                                       ),
                                       const Text(
