@@ -57,28 +57,36 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             audioBoostChannel
         ).setMethodCallHandler { call, result ->
-            if (call.method != "setAudioBoost") {
-                result.notImplemented()
-                return@setMethodCallHandler
-            }
+            when (call.method) {
+                "releaseAllAudioBoosts" -> {
+                    releaseAudioEnhancers()
+                    result.success(null)
+                }
+                "setAudioBoost" -> {
+                    val playerId = call.argument<Number>("playerId")?.toLong()
+                    if (playerId == null || playerId < 0L) {
+                        result.error(
+                            "invalid_player",
+                            "A valid video player ID is required.",
+                            null
+                        )
+                        return@setMethodCallHandler
+                    }
 
-            val playerId = call.argument<Number>("playerId")?.toLong()
-            if (playerId == null || playerId < 0L) {
-                result.error("invalid_player", "A valid video player ID is required.", null)
-                return@setMethodCallHandler
-            }
-
-            val multiplier = (call.argument<Number>("multiplier")?.toDouble() ?: 1.0)
-                .coerceIn(1.0, 2.0)
-            try {
-                setAudioBoost(flutterEngine, playerId, multiplier)
-                result.success(null)
-            } catch (error: Exception) {
-                result.error(
-                    "audio_boost_unavailable",
-                    error.message ?: "Android audio enhancement is unavailable.",
-                    null
-                )
+                    val multiplier = (call.argument<Number>("multiplier")?.toDouble() ?: 1.0)
+                        .coerceIn(1.0, 2.0)
+                    try {
+                        setAudioBoost(flutterEngine, playerId, multiplier)
+                        result.success(null)
+                    } catch (error: Exception) {
+                        result.error(
+                            "audio_boost_unavailable",
+                            error.message ?: "Android audio enhancement is unavailable.",
+                            null
+                        )
+                    }
+                }
+                else -> result.notImplemented()
             }
         }
 
