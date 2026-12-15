@@ -16,6 +16,7 @@ dependencies:
   go_router: ^18.2.0
   supabase_flutter: ^2.18.4
   video_player: ^2.14.1
+  screen_brightness: ^2.1.12
   interactive_media_ads: ^0.3.0+18
   flutter_secure_storage: ^11.2.0
   shared_preferences: ^2.5.6
