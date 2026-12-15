@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - flutter-migration/phase6-worldwide-rights
+      - 'feature/**'
   pull_request:
     branches:
       - flutter-migration/phase6-worldwide-rights
