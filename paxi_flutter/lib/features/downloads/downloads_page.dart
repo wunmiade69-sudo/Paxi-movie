@@ -109,7 +109,7 @@ class _LocalVideosTabState extends State<_LocalVideosTab> {
   String? _error;
 
   Future<void> _pickVideos() async {
-    if (_picking) return;
+    if (_picking) { return; }
     setState(() {
       _picking = true;
       _error = null;
@@ -120,7 +120,7 @@ class _LocalVideosTabState extends State<_LocalVideosTab> {
         dialogTitle: 'Choose videos from your device',
         type: FileType.video,
       );
-      if (!mounted || selected.isEmpty) return;
+      if (!mounted || selected.isEmpty) { return; }
 
       final knownPaths = _videos.map((entry) => entry.file.path).toSet();
       final added = <_LocalVideoEntry>[];
@@ -145,7 +145,7 @@ class _LocalVideosTabState extends State<_LocalVideosTab> {
         added.add(_LocalVideoEntry(name: picked.name, file: file, bytes: bytes));
       }
 
-      if (!mounted) return;
+      if (!mounted) { return; }
       setState(() {
         _videos.addAll(added);
         if (added.isEmpty && unavailableCount > 0) {
@@ -158,7 +158,7 @@ class _LocalVideosTabState extends State<_LocalVideosTab> {
         setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
       }
     } finally {
-      if (mounted) setState(() => _picking = false);
+      if (mounted) { setState(() => _picking = false); }
     }
   }
 
@@ -170,7 +170,7 @@ class _LocalVideosTabState extends State<_LocalVideosTab> {
       }
       return;
     }
-    if (!mounted) return;
+    if (!mounted) { return; }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => PaxiVideoPlayerPage(
@@ -185,8 +185,8 @@ class _LocalVideosTabState extends State<_LocalVideosTab> {
   String _formatBytes(int bytes) {
     const mb = 1024 * 1024;
     const gb = 1024 * mb;
-    if (bytes >= gb) return '${(bytes / gb).toStringAsFixed(1)} GB';
-    if (bytes >= mb) return '${(bytes / mb).toStringAsFixed(1)} MB';
+    if (bytes >= gb) { return '${(bytes / gb).toStringAsFixed(1)} GB'; }
+    if (bytes >= mb) { return '${(bytes / mb).toStringAsFixed(1)} MB'; }
     return '${(bytes / 1024).toStringAsFixed(0)} KB';
   }
 
@@ -528,7 +528,7 @@ class _DownloadCard extends ConsumerWidget {
   ) async {
     try {
       final file = await manager.getCompletedFile(item.taskId);
-      if (!context.mounted) return;
+      if (!context.mounted) { return; }
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) => PaxiVideoPlayerPage(
