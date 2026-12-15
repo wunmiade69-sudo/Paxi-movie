@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/app_providers.dart';
 import '../../../core/theme/paxi_theme.dart';
 import '../../../core/widgets/paxi_components.dart';
+import '../../../core/widgets/paxi_artwork.dart';
 import '../data/catalogue_providers.dart';
 import '../domain/movie.dart';
 import 'movie_details_page.dart';
@@ -355,20 +356,7 @@ class _PaxiMoviePosterCard extends ConsumerWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Container(
-                    color: PaxiColors.cardAlt,
-                    child: const Icon(
-                      Icons.movie_outlined,
-                      size: 36,
-                      color: PaxiColors.textTertiary,
-                    ),
-                  ),
-                  if (movie.posterUrl != null)
-                    Image.network(
-                      movie.posterUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                    ),
+                  PaxiArtwork(imageUrl: movie.posterUrl),
                   Positioned(
                     left: 8,
                     top: 8,
