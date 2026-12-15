@@ -15,6 +15,7 @@ on:
       - "supabase/functions/complete-download/**"
       - "supabase/functions/authorize-preview/**"
       - "supabase/functions/manage-content-rights/**"
+      - "supabase/functions/admin-ai-assistant/**"
       - "supabase/functions/ai-review-content-rights/**"
       - "paxi_flutter/**"
       - ".github/workflows/phase6-rights-tests.yml"
@@ -61,6 +62,9 @@ jobs:
 
       - name: Type-check AI rights review
         run: deno check --config supabase/functions/ai-review-content-rights/deno.json supabase/functions/ai-review-content-rights/index.ts
+
+      - name: Type-check admin AI assistant
+        run: deno check supabase/functions/admin-ai-assistant/index.ts
 
   flutter-check:
     name: Flutter analysis and tests
