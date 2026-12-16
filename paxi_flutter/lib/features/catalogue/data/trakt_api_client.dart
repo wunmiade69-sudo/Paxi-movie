@@ -207,9 +207,16 @@ class TraktApiClient implements CatalogueMetadataProvider {
     return request;
   }
 
+  int _remainingWholeSeconds(DateTime until, DateTime now) {
+    final milliseconds = until.difference(now).inMilliseconds;
+    return (milliseconds / 1000).ceil();
+  }
+
   void _throwIfCoolingDown() {
     final now = DateTime.now();
-    final rateRemaining = _rateLimitUntil?.difference(now).inSeconds;
+    final rateRemaining = _rateLimitUntil == null
+        ? null
+        : _remainingWholeSeconds(_rateLimitUntil!, now);
     if (rateRemaining != null && rateRemaining > 0) {
       throw TraktApiException(
         'Trakt rate limit reached. Please retry in $rateRemaining seconds.',
@@ -218,8 +225,9 @@ class TraktApiClient implements CatalogueMetadataProvider {
       );
     }
 
-    final serviceRemaining =
-        _serviceUnavailableUntil?.difference(now).inSeconds;
+    final serviceRemaining = _serviceUnavailableUntil == null
+        ? null
+        : _remainingWholeSeconds(_serviceUnavailableUntil!, now);
     if (serviceRemaining != null && serviceRemaining > 0) {
       throw TraktApiException(
         'Trakt is temporarily unavailable. Please retry in $serviceRemaining seconds.',
@@ -246,9 +254,10 @@ class TraktApiClient implements CatalogueMetadataProvider {
         if (until is String) {
           final resetAt = DateTime.tryParse(until)?.toUtc();
           if (resetAt != null) {
-            return resetAt.difference(DateTime.now().toUtc()).inSeconds
-                .clamp(1, 3600)
-                .toInt();
+            return _remainingWholeSeconds(
+              resetAt,
+              DateTime.now().toUtc(),
+            ).clamp(1, 3600).toInt();
           }
         }
       } on FormatException {
