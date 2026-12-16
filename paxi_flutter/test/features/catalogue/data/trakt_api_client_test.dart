@@ -203,7 +203,14 @@ void main() {
     });
 
     test('reports an invalid Client ID without making a request', () async {
-      final unconfigured = TraktApiClient(clientId: '', baseUri: clientBaseUri);
+      final unconfigured = TraktApiClient(
+        clientId: '',
+        baseUri: Uri(
+          scheme: 'http',
+          host: InternetAddress.loopbackIPv4.address,
+          port: server.port,
+        ),
+      );
 
       await expectLater(
         unconfigured.trendingMovies(),
