@@ -214,11 +214,6 @@ void main() {
       unconfigured.close();
     });
 
-    Uri get clientBaseUri => Uri(
-      scheme: 'http',
-      host: InternetAddress.loopbackIPv4.address,
-      port: server.port,
-    );
   });
 }
 
