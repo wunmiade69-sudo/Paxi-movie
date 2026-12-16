@@ -269,7 +269,7 @@ class TraktApiClient implements CatalogueMetadataProvider {
     // cooldown after repeated 429s and add small jitter to avoid retry bursts.
     _rateLimitFailures += 1;
     final exponent = (_rateLimitFailures - 1).clamp(0, 4).toInt();
-    final baseSeconds = min(30 * (1 << exponent), 300);
+    final baseSeconds = min(30 * (1 << exponent), 300).toInt();
     return baseSeconds + Random().nextInt(6);
   }
 
