@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import '../domain/trakt_title.dart';
 import 'catalogue_metadata_provider.dart';
@@ -22,17 +23,31 @@ class TraktApiException implements Exception {
 
 /// Read-only Trakt catalogue client. The Client ID is public API identity,
 /// not a server secret; do not add a Trakt Client Secret to the mobile app.
+///
+/// [baseUri] is injectable so HTTP behaviour can be tested against a local
+/// test server. Production requests always default to https://api.trakt.tv.
 class TraktApiClient implements CatalogueMetadataProvider {
-  TraktApiClient({required String clientId, HttpClient? httpClient})
-    : _clientId = clientId.trim(),
-      _httpClient = httpClient ?? HttpClient();
+  TraktApiClient({
+    required String clientId,
+    HttpClient? httpClient,
+    Uri? baseUri,
+  }) : _clientId = clientId.trim(),
+       _httpClient = httpClient ?? HttpClient(),
+       _baseUri = baseUri ?? Uri.https(_baseHost, '');
 
   static const _baseHost = 'api.trakt.tv';
   static const _cacheDuration = Duration(minutes: 10);
+  static const _serviceUnavailableDelay = Duration(seconds: 30);
+
   final String _clientId;
   final HttpClient _httpClient;
+  final Uri _baseUri;
   final Map<String, _CachedTitles> _cache = {};
   final Map<String, Future<List<TraktTitle>>> _pending = {};
+
+  DateTime? _rateLimitUntil;
+  DateTime? _serviceUnavailableUntil;
+  int _rateLimitFailures = 0;
 
   @override
   Future<List<TraktTitle>> trendingMovies({int limit = 20}) =>
@@ -160,13 +175,17 @@ class TraktApiClient implements CatalogueMetadataProvider {
     String? genre,
   }) {
     final safeLimit = limit.clamp(1, 30).toInt();
-    final uri = Uri.https(_baseHost, path, {
-      'extended': 'full',
-      'page': '1',
-      'limit': '$safeLimit',
-      if (query != null) 'query': query,
-      if (genre != null && genre.trim().isNotEmpty) 'genres': genre.trim(),
-    });
+    final uri = _baseUri.replace(
+      path: path,
+      queryParameters: {
+        'extended': 'full',
+        'page': '1',
+        'limit': '$safeLimit',
+        if (query != null) 'query': query,
+        if (genre != null && genre.trim().isNotEmpty)
+          'genres': genre.trim(),
+      },
+    );
     final cacheKey = uri.toString();
     final cached = _cache[cacheKey];
     if (cached != null &&
@@ -188,15 +207,73 @@ class TraktApiClient implements CatalogueMetadataProvider {
     return request;
   }
 
+  void _throwIfCoolingDown() {
+    final now = DateTime.now();
+    final rateRemaining = _rateLimitUntil?.difference(now).inSeconds;
+    if (rateRemaining != null && rateRemaining > 0) {
+      throw TraktApiException(
+        'Trakt rate limit reached. Please retry in $rateRemaining seconds.',
+        statusCode: HttpStatus.tooManyRequests,
+        retryAfterSeconds: rateRemaining,
+      );
+    }
+
+    final serviceRemaining =
+        _serviceUnavailableUntil?.difference(now).inSeconds;
+    if (serviceRemaining != null && serviceRemaining > 0) {
+      throw TraktApiException(
+        'Trakt is temporarily unavailable. Please retry in $serviceRemaining seconds.',
+        statusCode: HttpStatus.serviceUnavailable,
+        retryAfterSeconds: serviceRemaining,
+      );
+    }
+  }
+
+  int _retryAfterSeconds(HttpClientResponse response) {
+    final retryAfter = response.headers.value('retry-after');
+    final parsedSeconds = int.tryParse(retryAfter ?? '');
+    if (parsedSeconds != null) {
+      return parsedSeconds.clamp(1, 3600).toInt();
+    }
+
+    // Trakt may also return a JSON X-Ratelimit header with the bucket reset
+    // timestamp. Prefer that server-provided reset time when available.
+    final rateLimitHeader = response.headers.value('x-ratelimit');
+    if (rateLimitHeader != null) {
+      try {
+        final details = jsonDecode(rateLimitHeader);
+        final until = details is Map ? details['until'] : null;
+        if (until is String) {
+          final resetAt = DateTime.tryParse(until)?.toUtc();
+          if (resetAt != null) {
+            return resetAt.difference(DateTime.now().toUtc()).inSeconds
+                .clamp(1, 3600)
+                .toInt();
+          }
+        }
+      } on FormatException {
+        // Fall through to bounded backoff if the optional header is malformed.
+      }
+    }
+
+    // If Trakt omits both headers, avoid immediate retries. Increase the
+    // cooldown after repeated 429s and add small jitter to avoid retry bursts.
+    _rateLimitFailures += 1;
+    final exponent = (_rateLimitFailures - 1).clamp(0, 4).toInt();
+    final baseSeconds = min(30 * (1 << exponent), 300);
+    return baseSeconds + Random().nextInt(6);
+  }
+
   Future<List<TraktTitle>> _fetchTitles(
     Uri uri, {
     required String mediaType,
   }) async {
     if (_clientId.isEmpty) {
       throw const TraktApiException(
-        'Trakt is not connected yet. Add your free Trakt Client ID to the app configuration.',
+        'Trakt is not connected yet. Add your Trakt Client ID to the app configuration.',
       );
     }
+    _throwIfCoolingDown();
 
     HttpClientResponse response;
     try {
@@ -224,11 +301,10 @@ class TraktApiClient implements CatalogueMetadataProvider {
 
     final body = await response.transform(utf8.decoder).join();
     if (response.statusCode == HttpStatus.tooManyRequests) {
-      final retryAfter = int.tryParse(
-        response.headers.value('retry-after') ?? '',
-      );
+      final retryAfter = _retryAfterSeconds(response);
+      _rateLimitUntil = DateTime.now().add(Duration(seconds: retryAfter));
       throw TraktApiException(
-        'The catalogue is busy right now. Please try again shortly.',
+        'The catalogue is busy right now. Please retry in $retryAfter seconds.',
         statusCode: response.statusCode,
         retryAfterSeconds: retryAfter,
       );
@@ -240,6 +316,20 @@ class TraktApiClient implements CatalogueMetadataProvider {
         statusCode: response.statusCode,
       );
     }
+    if (response.statusCode == HttpStatus.badGateway ||
+        response.statusCode == HttpStatus.serviceUnavailable ||
+        response.statusCode == HttpStatus.gatewayTimeout) {
+      final retryAfter =
+          int.tryParse(response.headers.value('retry-after') ?? '') ??
+          _serviceUnavailableDelay.inSeconds;
+      _serviceUnavailableUntil =
+          DateTime.now().add(Duration(seconds: retryAfter));
+      throw TraktApiException(
+        'Trakt is temporarily unavailable. Please retry in $retryAfter seconds.',
+        statusCode: response.statusCode,
+        retryAfterSeconds: retryAfter,
+      );
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw TraktApiException(
         'The movie catalogue is unavailable right now (HTTP ${response.statusCode}).',
@@ -247,12 +337,24 @@ class TraktApiClient implements CatalogueMetadataProvider {
       );
     }
 
-    final decoded = jsonDecode(body);
+    _rateLimitFailures = 0;
+    _rateLimitUntil = null;
+    _serviceUnavailableUntil = null;
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(body);
+    } on FormatException {
+      throw const TraktApiException(
+        'The movie catalogue returned invalid data. Please try again later.',
+      );
+    }
     if (decoded is! List) {
       throw const TraktApiException(
         'The movie catalogue returned an unexpected response.',
       );
     }
+
     final titles = <TraktTitle>[];
     for (final item in decoded) {
       if (item is! Map) continue;
