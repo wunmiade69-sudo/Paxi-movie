@@ -34,9 +34,17 @@ class AppConfig {
 
   bool get isTraktConfigured {
     final id = traktClientId.trim();
-    return id.length >= 20 &&
+    final looksConfigured =
+        id.length >= 20 &&
         !id.startsWith('PASTE_') &&
         !id.contains('REPLACE');
+    if (!looksConfigured) return false;
+
+    // Do not accidentally ship the development app's Client ID in a
+    // production build. Trakt issues a separate ID after production access
+    // is granted.
+    if (isProduction && id == _developmentTraktClientId) return false;
+    return true;
   }
 
   bool get isProduction => environment == 'production';
